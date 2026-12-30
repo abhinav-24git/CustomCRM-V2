@@ -8,7 +8,9 @@ import type {
   ActivityItem,
   CrmModuleId,
   CrmRecord,
+  DependencyReport,
   IndustryType,
+  ObjectDefinition,
   PipelineStage,
   SavedView,
   TaskItem,
@@ -61,6 +63,20 @@ interface CrmState {
   upsertTask: (task: TaskItem) => Promise<void>;
   deleteTask: (taskId: string) => Promise<void>;
   convertLead: (leadRecordId: string) => Promise<{ contactId: string; dealId?: string } | null>;
+
+  // Phase 4: No-Code Customization Actions
+  updateWorkspaceBranding: (patch: Partial<Pick<Workspace, 'name' | 'logoText' | 'accentColor'>>) => Promise<void>;
+  upsertObject: (obj: ObjectDefinition) => Promise<void>;
+  reorderObjects: (orderedIds: string[]) => Promise<void>;
+  getObjectDependencies: (objectId: string) => Promise<DependencyReport>;
+  deleteObject: (objectId: string) => Promise<void>;
+  getFieldDependencies: (objectId: string, fieldKey: string) => Promise<DependencyReport>;
+  deleteField: (objectId: string, fieldKey: string) => Promise<void>;
+  getStageDependencies: (objectId: string, stageId: string) => Promise<DependencyReport>;
+  deleteStage: (objectId: string, stageId: string, fallbackStageId?: string) => Promise<void>;
+  exportConfigJson: () => Promise<string>;
+  importConfigIntoCurrentWorkspace: (bundle: WorkspaceBundle) => Promise<void>;
+  resetDemoData: () => Promise<void>;
 }
 
 export const useCrmStore = create<CrmState>((set, get) => ({
@@ -415,5 +431,131 @@ export const useCrmStore = create<CrmState>((set, get) => ({
 
     await get().refreshActiveWorkspace();
     return { contactId, dealId };
+  },
+
+  // --- Phase 4: No-Code Customization Actions ---
+  updateWorkspaceBranding: async (patch) => {
+    const { activeBundle } = get();
+    if (!activeBundle) return;
+    await crmRepository.updateWorkspace(activeBundle.workspace.id, patch);
+    await get().refreshActiveWorkspace();
+  },
+
+  upsertObject: async (obj) => {
+    const { activeBundle } = get();
+    if (!activeBundle) return;
+    await crmRepository.upsertObject(activeBundle.workspace.id, obj);
+    // Ensure a default saved view exists for newly created custom objects
+    const existingViews = activeBundle.views.filter((v) => v.objectId === obj.id);
+    if (existingViews.length === 0) {
+      await crmRepository.upsertView(activeBundle.workspace.id, {
+        id: generateId('view'),
+        workspaceId: activeBundle.workspace.id,
+        objectId: obj.id,
+        name: `All ${obj.pluralName}`,
+        type: obj.hasPipeline ? 'kanban' : 'table',
+        filters: [],
+        isDefault: true,
+      });
+    }
+    await get().refreshActiveWorkspace();
+  },
+
+  reorderObjects: async (orderedIds) => {
+    const { activeBundle } = get();
+    if (!activeBundle) return;
+    const wsId = activeBundle.workspace.id;
+    const orderMap = new Map(orderedIds.map((id, idx) => [id, idx]));
+    for (const obj of activeBundle.objects) {
+      const nextOrder = orderMap.get(obj.id);
+      if (nextOrder !== undefined && nextOrder !== obj.navOrder) {
+        await crmRepository.upsertObject(wsId, { ...obj, navOrder: nextOrder });
+      }
+    }
+    await get().refreshActiveWorkspace();
+  },
+
+  getObjectDependencies: async (objectId) => {
+    const { activeBundle } = get();
+    if (!activeBundle) {
+      return { recordCount: 0, viewCount: 0, widgetCount: 0, automationCount: 0, relationCount: 0, segmentCount: 0, warnings: [] };
+    }
+    return crmRepository.getObjectDependencies(activeBundle.workspace.id, objectId);
+  },
+
+  deleteObject: async (objectId) => {
+    const { activeBundle } = get();
+    if (!activeBundle) return;
+    await crmRepository.deleteObject(activeBundle.workspace.id, objectId);
+    await get().refreshActiveWorkspace();
+  },
+
+  getFieldDependencies: async (objectId, fieldKey) => {
+    const { activeBundle } = get();
+    if (!activeBundle) {
+      return { recordCount: 0, viewCount: 0, widgetCount: 0, automationCount: 0, relationCount: 0, segmentCount: 0, warnings: [] };
+    }
+    return crmRepository.getFieldDependencies(activeBundle.workspace.id, objectId, fieldKey);
+  },
+
+  deleteField: async (objectId, fieldKey) => {
+    const { activeBundle } = get();
+    if (!activeBundle) return;
+    await crmRepository.deleteField(activeBundle.workspace.id, objectId, fieldKey);
+    await get().refreshActiveWorkspace();
+  },
+
+  getStageDependencies: async (objectId, stageId) => {
+    const { activeBundle } = get();
+    if (!activeBundle) {
+      return { recordCount: 0, viewCount: 0, widgetCount: 0, automationCount: 0, relationCount: 0, segmentCount: 0, warnings: [] };
+    }
+    return crmRepository.getStageDependencies(activeBundle.workspace.id, objectId, stageId);
+  },
+
+  deleteStage: async (objectId, stageId, fallbackStageId) => {
+    const { activeBundle } = get();
+    if (!activeBundle) return;
+    await crmRepository.deleteStage(activeBundle.workspace.id, objectId, stageId, fallbackStageId);
+    await get().refreshActiveWorkspace();
+  },
+
+  exportConfigJson: async () => {
+    const { activeBundle } = get();
+    if (!activeBundle) return '';
+    return crmRepository.exportWorkspaceConfigJson(activeBundle.workspace.id);
+  },
+
+  importConfigIntoCurrentWorkspace: async (bundle) => {
+    const { activeBundle } = get();
+    if (!activeBundle) return;
+    const { cloneBundleIntoWorkspace } = await import('@/lib/customization');
+    const cloned = cloneBundleIntoWorkspace(
+      bundle,
+      activeBundle.workspace.id,
+      activeBundle.workspace.name
+    );
+    await crmRepository.saveWorkspaceBundle(cloned);
+    await get().refreshActiveWorkspace();
+  },
+
+  resetDemoData: async () => {
+    const { activeBundle, session } = get();
+    if (!activeBundle) return;
+    const ws = activeBundle.workspace;
+    const fresh = createTemplateWorkspaceBundle({
+      industry: ws.industry,
+      customIndustryLabel: ws.customIndustryLabel,
+      goals: (Object.keys(ws.enabledModules) as CrmModuleId[]).filter(
+        (k) => ws.enabledModules[k]
+      ),
+      teamSize: ws.teamSize,
+      ownerName: session?.name,
+      ownerEmail: session?.email,
+    });
+    const { cloneBundleIntoWorkspace } = await import('@/lib/customization');
+    const scoped = cloneBundleIntoWorkspace(fresh, ws.id, ws.name);
+    await crmRepository.saveWorkspaceBundle(scoped);
+    await get().refreshActiveWorkspace();
   },
 }));
