@@ -90,7 +90,7 @@ export function BrandingAndBackupSettings() {
     if (!pendingImport) return;
     await importConfigIntoCurrentWorkspace(pendingImport);
     setImportSuccess(
-      `Imported ${pendingImport.objects.length} object(s) and ${pendingImport.records.length} record(s).`
+      `Restored ${pendingImport.objects.length} object(s), ${pendingImport.records.length} record(s), ${pendingImport.tasks.length} task(s), ${pendingImport.activities.length} activity log(s), and ${pendingImport.teamMembers.length} team member(s).`
     );
     setPendingImport(null);
   };
@@ -170,7 +170,7 @@ export function BrandingAndBackupSettings() {
         <CardHeader className="pb-3">
           <CardTitle className="text-sm">Configuration Backup</CardTitle>
           <CardDescription className="text-xs">
-            Export includes your complete workspace configuration <strong>and all records</strong> (objects, fields, pipelines, views, widgets, automations, segments, goals, team members, and records).
+            A full backup includes <strong>all workspace data</strong>: branding, objects, fields, pipelines, saved views, dashboard widgets, records &amp; relationships, tasks &amp; reminders, activity logs (notes, calls, emails, meetings, attachment metadata), team members &amp; roles, @mentions, automations, segments, and goals. Importing into another workspace safely remaps all IDs and preserves isolation.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -210,7 +210,9 @@ export function BrandingAndBackupSettings() {
               <p className="font-medium">Ready to import backup:</p>
               <p className="text-muted-foreground">
                 Schema v{pendingImport.schemaVersion} • {pendingImport.objects.length} object(s) •{' '}
-                {pendingImport.records.length} record(s)
+                {pendingImport.records.length} record(s) • {pendingImport.tasks.length} task(s) •{' '}
+                {pendingImport.activities.length} activity log(s) •{' '}
+                {pendingImport.teamMembers.length} team member(s)
               </p>
               <div className="flex gap-2 pt-1">
                 <Button size="sm" className="h-7 text-xs" onClick={() => void handleApplyImport()}>

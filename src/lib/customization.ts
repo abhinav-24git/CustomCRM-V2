@@ -277,6 +277,29 @@ export function validateConfigImportJson(
         error: 'Invalid backup file: missing "workspace" configuration.',
       };
     }
+
+    const r = raw as Record<string, unknown>;
+    const arrayKeys = [
+      'objects',
+      'records',
+      'tasks',
+      'activities',
+      'teamMembers',
+      'views',
+      'widgets',
+      'automations',
+      'goals',
+      'segments',
+    ];
+    for (const key of arrayKeys) {
+      if (r[key] !== undefined && !Array.isArray(r[key])) {
+        return {
+          valid: false,
+          error: `Invalid backup file: "${key}" must be an array.`,
+        };
+      }
+    }
+
     const migrated = migrateWorkspaceBundle(raw);
     if (!migrated.workspace.name || migrated.objects.length === 0) {
       return {
@@ -284,6 +307,56 @@ export function validateConfigImportJson(
         error: 'Invalid backup file: workspace name or objects are missing.',
       };
     }
+
+    // Consistency checks: every entity with an expected ID must be well-formed
+    for (const obj of migrated.objects) {
+      if (!obj?.id || !obj?.slug || !Array.isArray(obj.fields)) {
+        return {
+          valid: false,
+          error: 'Invalid backup file: malformed object definition.',
+        };
+      }
+    }
+    const validObjIds = new Set(migrated.objects.map((o) => o.id));
+    for (const rec of migrated.records) {
+      if (!rec?.id || !rec?.objectId || typeof rec.data !== 'object' || rec.data === null) {
+        return {
+          valid: false,
+          error: 'Invalid backup file: malformed record entry.',
+        };
+      }
+      if (!validObjIds.has(rec.objectId)) {
+        return {
+          valid: false,
+          error: `Invalid backup file: record "${rec.id}" references missing object "${rec.objectId}".`,
+        };
+      }
+    }
+    for (const t of migrated.tasks) {
+      if (!t?.id || !t?.title) {
+        return {
+          valid: false,
+          error: 'Invalid backup file: malformed task entry.',
+        };
+      }
+    }
+    for (const a of migrated.activities) {
+      if (!a?.id || !a?.recordId || !a?.objectId || !a?.type) {
+        return {
+          valid: false,
+          error: 'Invalid backup file: malformed activity entry.',
+        };
+      }
+    }
+    for (const m of migrated.teamMembers) {
+      if (!m?.id || !m?.name || !m?.email) {
+        return {
+          valid: false,
+          error: 'Invalid backup file: malformed team member entry.',
+        };
+      }
+    }
+
     return { valid: true, bundle: migrated };
   } catch (err) {
     return {
@@ -297,7 +370,10 @@ export function validateConfigImportJson(
 }
 
 /**
- * Clones a validated WorkspaceBundle into a target workspaceId (for importing config into a fresh workspace).
+ * Fully clones a validated WorkspaceBundle into a target workspaceId,
+ * remapping ALL IDs (objects, team members, records, relations, tasks,
+ * activities, mentions, line items, views, widgets, automations, goals, segments, rules)
+ * so ZERO references point back to the original workspace.
  */
 export function cloneBundleIntoWorkspace(
   source: WorkspaceBundle,
@@ -306,15 +382,24 @@ export function cloneBundleIntoWorkspace(
 ): WorkspaceBundle {
   const now = new Date().toISOString();
   const objIdMap = new Map<string, string>();
+  const memberIdMap = new Map<string, string>();
   const recIdMap = new Map<string, string>();
 
-  // Map old object IDs to fresh workspace-scoped IDs
   for (const obj of source.objects) {
     objIdMap.set(obj.id, `obj_${obj.slug}_${generateId('imp')}`);
+  }
+  for (const member of source.teamMembers) {
+    memberIdMap.set(member.id, generateId('mem'));
   }
   for (const rec of source.records) {
     recIdMap.set(rec.id, generateId('rec'));
   }
+
+  const teamMembers = source.teamMembers.map((m) => ({
+    ...m,
+    id: memberIdMap.get(m.id)!,
+    workspaceId: targetWorkspaceId,
+  }));
 
   const objects: ObjectDefinition[] = source.objects.map((o) => ({
     ...o,
@@ -324,7 +409,7 @@ export function cloneBundleIntoWorkspace(
       ...f,
       id: generateId('fld'),
       relationObjectId: f.relationObjectId
-        ? objIdMap.get(f.relationObjectId) ?? f.relationObjectId
+        ? objIdMap.get(f.relationObjectId)
         : undefined,
     })),
   }));
@@ -334,22 +419,63 @@ export function cloneBundleIntoWorkspace(
     const srcObj = source.objects.find((o) => o.id === r.objectId);
     if (srcObj) {
       for (const f of srcObj.fields) {
-        if (f.type === 'relation' && newData[f.key]) {
-          const oldTarget = String(newData[f.key]);
-          if (recIdMap.has(oldTarget)) {
-            newData[f.key] = recIdMap.get(oldTarget);
+        if (f.type === 'relation' && newData[f.key] !== undefined && newData[f.key] !== null && newData[f.key] !== '') {
+          const val = newData[f.key];
+          if (Array.isArray(val)) {
+            newData[f.key] = val
+              .map((id) => recIdMap.get(String(id)))
+              .filter((id): id is string => Boolean(id));
+          } else {
+            newData[f.key] = recIdMap.get(String(val)) ?? '';
           }
         }
       }
     }
+
+    const remappedLineItems = r.lineItems
+      ? r.lineItems.map((item) => ({
+          ...item,
+          id: generateId('qli'),
+          productRecordId: item.productRecordId
+            ? recIdMap.get(item.productRecordId)
+            : undefined,
+        }))
+      : undefined;
+
     return {
       ...r,
       id: recIdMap.get(r.id)!,
       workspaceId: targetWorkspaceId,
       objectId: objIdMap.get(r.objectId) ?? r.objectId,
+      assigneeId: r.assigneeId ? memberIdMap.get(r.assigneeId) : undefined,
       data: newData,
+      lineItems: remappedLineItems,
     };
   });
+
+  const tasks = source.tasks.map((t) => ({
+    ...t,
+    id: generateId('tsk'),
+    workspaceId: targetWorkspaceId,
+    linkedRecordId: t.linkedRecordId ? recIdMap.get(t.linkedRecordId) : undefined,
+    linkedObjectId: t.linkedObjectId ? objIdMap.get(t.linkedObjectId) : undefined,
+    assigneeId: t.assigneeId ? memberIdMap.get(t.assigneeId) : undefined,
+  }));
+
+  const activities = source.activities.map((a) => ({
+    ...a,
+    id: generateId('act'),
+    workspaceId: targetWorkspaceId,
+    recordId: recIdMap.get(a.recordId) ?? a.recordId,
+    objectId: objIdMap.get(a.objectId) ?? a.objectId,
+    createdBy: memberIdMap.get(a.createdBy) ?? a.createdBy,
+    mentions: a.mentions
+      ? a.mentions
+          .map((mid) => memberIdMap.get(mid))
+          .filter((mid): mid is string => Boolean(mid))
+      : undefined,
+    attachmentMeta: a.attachmentMeta ? { ...a.attachmentMeta } : undefined,
+  }));
 
   const views = source.views.map((v) => ({
     ...v,
@@ -373,6 +499,7 @@ export function cloneBundleIntoWorkspace(
       ...a.trigger,
       objectId: objIdMap.get(a.trigger.objectId) ?? a.trigger.objectId,
     },
+    action: { ...a.action },
   }));
 
   const goals = source.goals.map((g) => ({
@@ -387,6 +514,7 @@ export function cloneBundleIntoWorkspace(
     id: generateId('seg'),
     workspaceId: targetWorkspaceId,
     objectId: objIdMap.get(s.objectId) ?? s.objectId,
+    filters: s.filters.map((f) => ({ ...f })),
   }));
 
   return {
@@ -395,25 +523,24 @@ export function cloneBundleIntoWorkspace(
       ...source.workspace,
       id: targetWorkspaceId,
       name: targetWorkspaceName ?? source.workspace.name,
+      enabledModules: { ...source.workspace.enabledModules },
       createdAt: now,
       updatedAt: now,
     },
-    teamMembers: source.teamMembers.map((m) => ({
-      ...m,
-      workspaceId: targetWorkspaceId,
-    })),
+    teamMembers,
     objects,
     views,
     widgets,
     records,
-    activities: [],
-    tasks: [],
+    activities,
+    tasks,
     automations,
     goals,
     segments,
     ltvRule: source.ltvRule
       ? {
           ...source.ltvRule,
+          id: generateId('ltv'),
           workspaceId: targetWorkspaceId,
           targetObjectId:
             objIdMap.get(source.ltvRule.targetObjectId) ?? source.ltvRule.targetObjectId,
@@ -425,6 +552,7 @@ export function cloneBundleIntoWorkspace(
     healthScoreRule: source.healthScoreRule
       ? {
           ...source.healthScoreRule,
+          id: generateId('hlt'),
           workspaceId: targetWorkspaceId,
           targetObjectId:
             objIdMap.get(source.healthScoreRule.targetObjectId) ??
@@ -438,6 +566,7 @@ export function cloneBundleIntoWorkspace(
     leadConversionConfig: source.leadConversionConfig
       ? {
           ...source.leadConversionConfig,
+          id: generateId('lcv'),
           workspaceId: targetWorkspaceId,
           sourceObjectId:
             objIdMap.get(source.leadConversionConfig.sourceObjectId) ??
