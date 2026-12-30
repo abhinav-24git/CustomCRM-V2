@@ -450,6 +450,9 @@ export function cloneBundleIntoWorkspace(
       assigneeId: r.assigneeId ? memberIdMap.get(r.assigneeId) : undefined,
       data: newData,
       lineItems: remappedLineItems,
+      stageHistory: r.stageHistory
+        ? r.stageHistory.map((entry) => ({ ...entry }))
+        : undefined,
     };
   });
 

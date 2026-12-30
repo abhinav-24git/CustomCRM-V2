@@ -145,9 +145,18 @@ function SortableWidgetCard({
               className="text-[11px] font-normal"
               title="Won records divided by all records (open + won + lost)"
             >
-              Overall win rate: {funnel.overallWinRate}%
+              Win rate (won / all records): {funnel.overallWinRate}%
             </Badge>
           </div>
+          {funnel.hasIncompleteHistory && (
+            <div className="rounded-md border border-amber-500/40 bg-amber-500/10 px-2.5 py-1.5 text-[11px] text-amber-800 dark:text-amber-300 flex items-center gap-1.5">
+              <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+              <span>
+                Historical stage data is incomplete for {funnel.legacyCount} legacy record(s).
+                Legacy lost records are counted in the first stage only.
+              </span>
+            </div>
+          )}
           <div className="space-y-2.5">
             {funnel.steps.map((step, idx) => (
               <div key={step.stageId} className="space-y-1 text-xs">
@@ -171,12 +180,6 @@ function SortableWidgetCard({
               </div>
             ))}
           </div>
-          <p className="text-[10px] text-muted-foreground pt-1 border-t">
-            Cumulative funnel excludes lost records from active stages.
-            Chained conversion: {funnel.chainedConversionRate}% (
-            {funnel.steps[funnel.steps.length - 1]?.reachedCount ?? 0} of{' '}
-            {funnel.steps[0]?.reachedCount ?? 0} active).
-          </p>
         </div>
       );
     }

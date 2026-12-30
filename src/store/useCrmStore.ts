@@ -29,6 +29,7 @@ import type {
 } from '@/types/crm';
 import { generateId } from '@/lib/formatters';
 import { evaluateAutomations, summarizeQuoteLineItems } from '@/lib/automations';
+import { appendStageHistory } from '@/lib/stageHistory';
 
 interface CrmState {
   initialized: boolean;
@@ -291,11 +292,21 @@ export const useCrmStore = create<CrmState>((set, get) => ({
     if (!activeBundle) return null;
     const wsId = activeBundle.workspace.id;
     const now = new Date().toISOString();
+    const obj = activeBundle.objects.find((o) => o.id === objectId);
+    const initialStage =
+      obj?.pipelineFieldKey && data[obj.pipelineFieldKey]
+        ? String(data[obj.pipelineFieldKey])
+        : undefined;
+    const initialHistory = initialStage
+      ? appendStageHistory([], initialStage, now)
+      : undefined;
+
     const record: CrmRecord = {
       id: generateId('rec'),
       workspaceId: wsId,
       objectId,
       data,
+      stageHistory: initialHistory,
       assigneeId: session?.userId,
       createdAt: now,
       updatedAt: now,
@@ -304,7 +315,6 @@ export const useCrmStore = create<CrmState>((set, get) => ({
 
     // Run Operational automations on record_created (non-recursive, deduplicated)
     if (activeBundle.workspace.enabledModules.operational) {
-      const obj = activeBundle.objects.find((o) => o.id === objectId);
       const res = evaluateAutomations({
         eventType: 'record_created',
         record: created,
@@ -319,8 +329,17 @@ export const useCrmStore = create<CrmState>((set, get) => ({
         await crmRepository.upsertTask(wsId, task);
       }
       if (Object.keys(res.fieldPatches).length > 0) {
+        const nextData = { ...created.data, ...res.fieldPatches };
+        const autoStage =
+          obj?.pipelineFieldKey && res.fieldPatches[obj.pipelineFieldKey]
+            ? String(res.fieldPatches[obj.pipelineFieldKey])
+            : undefined;
+        const nextHistory = autoStage
+          ? appendStageHistory(created.stageHistory, autoStage, new Date().toISOString())
+          : created.stageHistory;
         await crmRepository.updateRecord(wsId, created.id, {
-          data: { ...created.data, ...res.fieldPatches },
+          data: nextData,
+          stageHistory: nextHistory,
         });
       }
     }
@@ -334,11 +353,35 @@ export const useCrmStore = create<CrmState>((set, get) => ({
     if (!activeBundle) return;
     const wsId = activeBundle.workspace.id;
     const previousRecord = activeBundle.records.find((r) => r.id === recordId);
-    const updated = await crmRepository.updateRecord(wsId, recordId, patch);
+    const obj = previousRecord
+      ? activeBundle.objects.find((o) => o.id === previousRecord.objectId)
+      : undefined;
+
+    // Record stage transition history whenever pipeline field changes
+    let nextPatch: Partial<CrmRecord> = patch;
+    if (previousRecord && obj?.pipelineFieldKey && patch.data) {
+      const nextStageVal = patch.data[obj.pipelineFieldKey];
+      const nextStage = nextStageVal ? String(nextStageVal) : '';
+      const prevStage = previousRecord.data[obj.pipelineFieldKey]
+        ? String(previousRecord.data[obj.pipelineFieldKey])
+        : '';
+      if (nextStage && nextStage !== prevStage) {
+        const baseHistory = patch.stageHistory ?? previousRecord.stageHistory;
+        nextPatch = {
+          ...patch,
+          stageHistory: appendStageHistory(
+            baseHistory,
+            nextStage,
+            new Date().toISOString()
+          ),
+        };
+      }
+    }
+
+    const updated = await crmRepository.updateRecord(wsId, recordId, nextPatch);
 
     // Run Operational automations on stage_changed (non-recursive, deduplicated)
     if (activeBundle.workspace.enabledModules.operational && previousRecord) {
-      const obj = activeBundle.objects.find((o) => o.id === updated.objectId);
       const res = evaluateAutomations({
         eventType: 'stage_changed',
         record: updated,
@@ -354,8 +397,17 @@ export const useCrmStore = create<CrmState>((set, get) => ({
         await crmRepository.upsertTask(wsId, task);
       }
       if (Object.keys(res.fieldPatches).length > 0) {
+        const nextData = { ...updated.data, ...res.fieldPatches };
+        const autoStage =
+          obj?.pipelineFieldKey && res.fieldPatches[obj.pipelineFieldKey]
+            ? String(res.fieldPatches[obj.pipelineFieldKey])
+            : undefined;
+        const nextHistory = autoStage
+          ? appendStageHistory(updated.stageHistory, autoStage, new Date().toISOString())
+          : updated.stageHistory;
         await crmRepository.updateRecord(wsId, updated.id, {
-          data: { ...updated.data, ...res.fieldPatches },
+          data: nextData,
+          stageHistory: nextHistory,
         });
       }
     }
@@ -477,11 +529,18 @@ export const useCrmStore = create<CrmState>((set, get) => ({
         dealData[dealObj.pipelineFieldKey] = dealObj.stages[0].id;
       }
       dealId = generateId('rec');
+      const dealInitialStage =
+        dealObj?.pipelineFieldKey && dealData[dealObj.pipelineFieldKey]
+          ? String(dealData[dealObj.pipelineFieldKey])
+          : undefined;
       await crmRepository.createRecord(wsId, {
         id: dealId,
         workspaceId: wsId,
         objectId: cfg.targetDealObjectId,
         data: dealData,
+        stageHistory: dealInitialStage
+          ? appendStageHistory([], dealInitialStage, now)
+          : undefined,
         assigneeId: lead.assigneeId ?? session?.userId,
         createdAt: now,
         updatedAt: now,
@@ -492,6 +551,7 @@ export const useCrmStore = create<CrmState>((set, get) => ({
     if (cfg.statusFieldKey && cfg.convertedStatusValue) {
       await crmRepository.updateRecord(wsId, lead.id, {
         data: { ...lead.data, [cfg.statusFieldKey]: cfg.convertedStatusValue },
+        stageHistory: appendStageHistory(lead.stageHistory, cfg.convertedStatusValue, now),
       });
     }
 

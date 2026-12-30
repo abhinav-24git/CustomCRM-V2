@@ -165,12 +165,18 @@ export interface QuoteLineItem {
   total: number;
 }
 
+export interface StageHistoryEntry {
+  stageId: string;
+  enteredAt: string; // ISO timestamp
+}
+
 export interface CrmRecord {
   id: string;
   workspaceId: string;
   objectId: string;
   data: Record<string, unknown>;
   lineItems?: QuoteLineItem[];
+  stageHistory?: StageHistoryEntry[];
   assigneeId?: string;
   createdAt: string;
   updatedAt: string;

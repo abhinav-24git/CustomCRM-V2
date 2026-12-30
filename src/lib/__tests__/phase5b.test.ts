@@ -122,10 +122,10 @@ describe('Phase 5B.1: Hand-Checked Analytical & Strategic Metrics', () => {
     { id: 'c_b', workspaceId: wsId, objectId: 'obj_contacts', data: { name: 'Bala', city: 'Chennai' }, createdAt: '2026-12-01T00:00:00Z', updatedAt: '' },
     // 4 deals: 2 in 'new', 1 in 'demo', 1 in 'won'
     // Sum = 100000 + 50000 + 150000 + 200000 = 500000; Avg = 125000
-    { id: 'd_1', workspaceId: wsId, objectId: 'obj_deals', data: { name: 'D1', amount: 100000, stage: 'new', source: 'Web', contact: 'c_a', close_date: '2026-12-28' }, createdAt: '2026-12-28T00:00:00Z', updatedAt: '' },
-    { id: 'd_2', workspaceId: wsId, objectId: 'obj_deals', data: { name: 'D2', amount: 50000, stage: 'new', source: 'Referral', contact: 'c_b', close_date: '2026-12-20' }, createdAt: '2026-12-20T00:00:00Z', updatedAt: '' },
-    { id: 'd_3', workspaceId: wsId, objectId: 'obj_deals', data: { name: 'D3', amount: 150000, stage: 'demo', source: 'Web', contact: 'c_a', close_date: '2026-11-15' }, createdAt: '2026-11-15T00:00:00Z', updatedAt: '' },
-    { id: 'd_4', workspaceId: wsId, objectId: 'obj_deals', data: { name: 'D4', amount: 200000, stage: 'won', source: 'Referral', contact: 'c_a', close_date: '2026-12-29' }, createdAt: '2026-12-29T00:00:00Z', updatedAt: '' },
+    { id: 'd_1', workspaceId: wsId, objectId: 'obj_deals', data: { name: 'D1', amount: 100000, stage: 'new', source: 'Web', contact: 'c_a', close_date: '2026-12-28' }, stageHistory: [{ stageId: 'new', enteredAt: '2026-12-28T00:00:00Z' }], createdAt: '2026-12-28T00:00:00Z', updatedAt: '' },
+    { id: 'd_2', workspaceId: wsId, objectId: 'obj_deals', data: { name: 'D2', amount: 50000, stage: 'new', source: 'Referral', contact: 'c_b', close_date: '2026-12-20' }, stageHistory: [{ stageId: 'new', enteredAt: '2026-12-20T00:00:00Z' }], createdAt: '2026-12-20T00:00:00Z', updatedAt: '' },
+    { id: 'd_3', workspaceId: wsId, objectId: 'obj_deals', data: { name: 'D3', amount: 150000, stage: 'demo', source: 'Web', contact: 'c_a', close_date: '2026-11-15' }, stageHistory: [{ stageId: 'new', enteredAt: '2026-11-10T00:00:00Z' }, { stageId: 'demo', enteredAt: '2026-11-15T00:00:00Z' }], createdAt: '2026-11-15T00:00:00Z', updatedAt: '' },
+    { id: 'd_4', workspaceId: wsId, objectId: 'obj_deals', data: { name: 'D4', amount: 200000, stage: 'won', source: 'Referral', contact: 'c_a', close_date: '2026-12-29' }, stageHistory: [{ stageId: 'new', enteredAt: '2026-12-01T00:00:00Z' }, { stageId: 'demo', enteredAt: '2026-12-10T00:00:00Z' }, { stageId: 'won', enteredAt: '2026-12-29T00:00:00Z' }], createdAt: '2026-12-29T00:00:00Z', updatedAt: '' },
     // 1 open ticket for c_a
     { id: 'tk_1', workspaceId: wsId, objectId: 'obj_tickets', data: { name: 'T1', stage: 'open', contact: 'c_a' }, createdAt: '2026-12-29T00:00:00Z', updatedAt: '' },
   ];
@@ -185,11 +185,11 @@ describe('Phase 5B.1: Hand-Checked Analytical & Strategic Metrics', () => {
     expect(funnel.totalRecords).toBe(4);
     expect(funnel.wonCount).toBe(1);
     expect(funnel.lostCount).toBe(0);
-    expect(funnel.chainedConversionRate).toBe(25);
+    expect(funnel.hasIncompleteHistory).toBe(false);
     expect(funnel.overallWinRate).toBe(25);
   });
 
-  it('handles Lost, skipped stages, empty stages, and unassigned records in funnel conversion', () => {
+  it('handles Lost, skipped stages, empty stages, and legacy records in historical funnel', () => {
     const objWithLost: ObjectDefinition = {
       ...dealsObj,
       stages: [
@@ -202,42 +202,39 @@ describe('Phase 5B.1: Hand-Checked Analytical & Strategic Metrics', () => {
     };
 
     // 5 records:
-    // - 1 in 'new'
-    // - 0 in 'qual' (empty/skipped stage)
-    // - 1 in 'prop' (skipped 'qual')
-    // - 1 in 'won'
-    // - 1 in 'lost'
-    // - 1 unassigned (no stage)
+    // - r1 (with history): new
+    // - r2 (with history): new -> prop (actually skipped 'qual')
+    // - r3 (with history): new -> qual -> prop -> won
+    // - r4 (legacy lost, NO history): counted in FIRST stage ('new') only
+    // - r5 (unassigned, NO stage): excluded from active stages, counted in totalRecords
     const sample: CrmRecord[] = [
-      { id: 'r1', workspaceId: wsId, objectId: 'obj_deals', data: { name: 'R1', stage: 'new', amount: 10 }, createdAt: '', updatedAt: '' },
-      { id: 'r2', workspaceId: wsId, objectId: 'obj_deals', data: { name: 'R2', stage: 'prop', amount: 20 }, createdAt: '', updatedAt: '' },
-      { id: 'r3', workspaceId: wsId, objectId: 'obj_deals', data: { name: 'R3', stage: 'won', amount: 30 }, createdAt: '', updatedAt: '' },
+      { id: 'r1', workspaceId: wsId, objectId: 'obj_deals', data: { name: 'R1', stage: 'new', amount: 10 }, stageHistory: [{ stageId: 'new', enteredAt: '2026-12-01T00:00:00Z' }], createdAt: '', updatedAt: '' },
+      { id: 'r2', workspaceId: wsId, objectId: 'obj_deals', data: { name: 'R2', stage: 'prop', amount: 20 }, stageHistory: [{ stageId: 'new', enteredAt: '2026-12-01T00:00:00Z' }, { stageId: 'prop', enteredAt: '2026-12-02T00:00:00Z' }], createdAt: '', updatedAt: '' },
+      { id: 'r3', workspaceId: wsId, objectId: 'obj_deals', data: { name: 'R3', stage: 'won', amount: 30 }, stageHistory: [{ stageId: 'new', enteredAt: '2026-12-01T00:00:00Z' }, { stageId: 'qual', enteredAt: '2026-12-02T00:00:00Z' }, { stageId: 'prop', enteredAt: '2026-12-03T00:00:00Z' }, { stageId: 'won', enteredAt: '2026-12-04T00:00:00Z' }], createdAt: '', updatedAt: '' },
       { id: 'r4', workspaceId: wsId, objectId: 'obj_deals', data: { name: 'R4', stage: 'lost', amount: 40 }, createdAt: '', updatedAt: '' },
       { id: 'r5', workspaceId: wsId, objectId: 'obj_deals', data: { name: 'R5', amount: 50 }, createdAt: '', updatedAt: '' },
     ];
 
     const res = computeFunnelConversion(objWithLost, sample, 'amount');
-    // Active funnel excludes 'lost' and unassigned: reached counts = [3, 2, 2, 1]
+    // Reached counts: new = 4 (r1,r2,r3,r4), qual = 1 (r3 only!), prop = 2 (r2,r3), won = 1 (r3)
     expect(res.steps.map((s) => s.stageId)).toEqual(['new', 'qual', 'prop', 'won']);
     expect(res.steps.map((s) => s.count)).toEqual([1, 0, 1, 1]);
-    expect(res.steps.map((s) => s.reachedCount)).toEqual([3, 2, 2, 1]);
-    // Step conversions:
-    // new: 100%, qual: 2/3 = 66.7%, prop: 2/2 = 100%, won: 1/2 = 50%
-    expect(res.steps.map((s) => s.conversionFromPrev)).toEqual([100, 66.7, 100, 50]);
+    expect(res.steps.map((s) => s.reachedCount)).toEqual([4, 1, 2, 1]);
+    expect(res.steps.map((s) => s.conversionFromPrev)).toEqual([100, 25, 200, 50]);
     expect(res.lostCount).toBe(1);
     expect(res.wonCount).toBe(1);
     expect(res.unassignedCount).toBe(1);
+    expect(res.legacyCount).toBe(1);
+    expect(res.hasIncompleteHistory).toBe(true);
     expect(res.totalRecords).toBe(5);
-    // Chained = won(1) / reached[0](3) = 33.3%
-    expect(res.chainedConversionRate).toBe(33.3);
     // Overall win rate = won(1) / total(5) = 20%
     expect(res.overallWinRate).toBe(20);
 
     // Empty dataset check
     const empty = computeFunnelConversion(objWithLost, [], 'amount');
     expect(empty.steps.every((s) => s.reachedCount === 0 && s.conversionFromPrev === 0)).toBe(true);
-    expect(empty.chainedConversionRate).toBe(0);
     expect(empty.overallWinRate).toBe(0);
+    expect(empty.hasIncompleteHistory).toBe(false);
   });
 
   it('filters records by date range preset', () => {
