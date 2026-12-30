@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { CheckSquare, Home, Moon, Settings, SlidersHorizontal, Sun, Users, Zap } from 'lucide-react';
+import { BarChart3, CheckSquare, Home, Moon, Settings, SlidersHorizontal, Sun, Target, Users, Zap } from 'lucide-react';
 import { useCrmStore } from '@/store/useCrmStore';
 import { DynamicIcon } from '@/components/DynamicIcon';
 import {
@@ -77,6 +77,28 @@ export function CommandSearchModal({
             <CheckSquare className="mr-2 h-4 w-4" />
             <span>Tasks &amp; Reminders</span>
           </CommandItem>
+          {activeBundle.workspace.enabledModules.analytical && (
+            <CommandItem
+              onSelect={() => {
+                navigate('/app/analytics');
+                onOpenChange(false);
+              }}
+            >
+              <BarChart3 className="mr-2 h-4 w-4" />
+              <span>Analytics Dashboard</span>
+            </CommandItem>
+          )}
+          {activeBundle.workspace.enabledModules.strategic && (
+            <CommandItem
+              onSelect={() => {
+                navigate('/app/strategic');
+                onOpenChange(false);
+              }}
+            >
+              <Target className="mr-2 h-4 w-4" />
+              <span>Strategic CRM (LTV, Health, Goals)</span>
+            </CommandItem>
+          )}
           {activeBundle.workspace.enabledModules.operational && (
             <CommandItem
               onSelect={() => {

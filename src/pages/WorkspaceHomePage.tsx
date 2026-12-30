@@ -1,5 +1,5 @@
 import { Link, useNavigate } from 'react-router-dom';
-import { ArrowRight, SlidersHorizontal } from 'lucide-react';
+import { ArrowRight, BarChart3, SlidersHorizontal } from 'lucide-react';
 import { useCrmStore } from '@/store/useCrmStore';
 import { DynamicIcon } from '@/components/DynamicIcon';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -38,10 +38,18 @@ export function WorkspaceHomePage() {
               : `${visibleObjects.length} active objects • ${records.length} total records`}
           </p>
         </div>
-        <Button variant="outline" size="sm" onClick={() => navigate('/app/modules')}>
-          <SlidersHorizontal className="mr-2 h-3.5 w-3.5" />
-          Manage modules ({activeModules.length}/4)
-        </Button>
+        <div className="flex items-center gap-2">
+          {workspace.enabledModules.analytical && (
+            <Button variant="default" size="sm" onClick={() => navigate('/app/analytics')}>
+              <BarChart3 className="mr-2 h-3.5 w-3.5" />
+              Analytics
+            </Button>
+          )}
+          <Button variant="outline" size="sm" onClick={() => navigate('/app/modules')}>
+            <SlidersHorizontal className="mr-2 h-3.5 w-3.5" />
+            Manage modules ({activeModules.length}/4)
+          </Button>
+        </div>
       </div>
 
       {isBlank ? (

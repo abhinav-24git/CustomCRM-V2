@@ -15,6 +15,7 @@ import {
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import {
+  BarChart3,
   CheckSquare,
   ChevronDown,
   GripVertical,
@@ -28,6 +29,7 @@ import {
   Settings,
   SlidersHorizontal,
   Sun,
+  Target,
   Users,
   Zap,
 } from 'lucide-react';
@@ -270,6 +272,38 @@ export function AppLayout() {
             <CheckSquare className="h-4 w-4 shrink-0" />
             {!collapsed && <span>Tasks</span>}
           </NavLink>
+
+          {activeBundle.workspace.enabledModules.analytical && (
+            <NavLink
+              to="/app/analytics"
+              className={({ isActive }) =>
+                `flex items-center gap-2.5 rounded-md px-2 py-1.5 text-sm transition-colors ${
+                  isActive
+                    ? 'bg-accent text-accent-foreground font-medium'
+                    : 'text-muted-foreground hover:bg-accent/60 hover:text-foreground'
+                }`
+              }
+            >
+              <BarChart3 className="h-4 w-4 shrink-0" />
+              {!collapsed && <span>Analytics</span>}
+            </NavLink>
+          )}
+
+          {activeBundle.workspace.enabledModules.strategic && (
+            <NavLink
+              to="/app/strategic"
+              className={({ isActive }) =>
+                `flex items-center gap-2.5 rounded-md px-2 py-1.5 text-sm transition-colors ${
+                  isActive
+                    ? 'bg-accent text-accent-foreground font-medium'
+                    : 'text-muted-foreground hover:bg-accent/60 hover:text-foreground'
+                }`
+              }
+            >
+              <Target className="h-4 w-4 shrink-0" />
+              {!collapsed && <span>Strategic</span>}
+            </NavLink>
+          )}
 
           {activeBundle.workspace.enabledModules.operational && (
             <NavLink

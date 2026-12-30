@@ -12,6 +12,8 @@ import { SettingsPage } from '@/pages/SettingsPage';
 import { TasksPage } from '@/pages/TasksPage';
 import { AutomationsPage } from '@/pages/AutomationsPage';
 import { TeamActivityPage } from '@/pages/TeamActivityPage';
+import { AnalyticsPage } from '@/pages/AnalyticsPage';
+import { StrategicPage } from '@/pages/StrategicPage';
 
 function AppRoutes() {
   const { initialized, session, activeBundle, init } = useCrmStore();
@@ -63,6 +65,8 @@ function AppRoutes() {
         <Route index element={<WorkspaceHomePage />} />
         <Route path="objects/:objectId" element={<ObjectWorkspacePage />} />
         <Route path="tasks" element={<TasksPage />} />
+        <Route path="analytics" element={<AnalyticsPage />} />
+        <Route path="strategic" element={<StrategicPage />} />
         <Route path="automations" element={<AutomationsPage />} />
         <Route path="team" element={<TeamActivityPage />} />
         <Route path="modules" element={<ModulesPage />} />

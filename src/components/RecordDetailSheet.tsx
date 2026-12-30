@@ -14,7 +14,8 @@ import {
   Users,
 } from 'lucide-react';
 import { useCrmStore } from '@/store/useCrmStore';
-import { formatDateIN, formatDateTimeIST, generateId } from '@/lib/formatters';
+import { formatDateIN, formatDateTimeIST, formatINR, generateId } from '@/lib/formatters';
+import { computeRecordHealthScore, computeRecordLtv } from '@/lib/rulesEngine';
 import type { ActivityItem, CrmRecord, ObjectDefinition } from '@/types/crm';
 import { DynamicFieldInput } from '@/components/DynamicFieldControl';
 import { QuoteLineItemsEditor } from '@/components/QuoteLineItemsEditor';
@@ -295,6 +296,49 @@ export function RecordDetailSheet({
                 </Select>
               </div>
             )}
+
+            {activeBundle.workspace.enabledModules.strategic &&
+              activeBundle.ltvRule?.targetObjectId === object.id && (() => {
+                const ltv = computeRecordLtv(
+                  record,
+                  activeBundle.ltvRule,
+                  activeBundle.records,
+                  activeBundle.objects
+                );
+                const health = computeRecordHealthScore(
+                  record,
+                  activeBundle.healthScoreRule,
+                  ltv,
+                  activeBundle.records,
+                  activeBundle.activities,
+                  activeBundle.objects
+                );
+                return (
+                  <div className="rounded-md border p-3 bg-muted/20 space-y-2 text-xs">
+                    <div className="flex items-center justify-between">
+                      <span className="font-medium text-muted-foreground">Customer Insights</span>
+                      <div className="flex items-center gap-2">
+                        <span className="font-semibold tabular-nums">LTV: {formatINR(ltv)}</span>
+                        <Badge
+                          variant={health.score >= 75 ? 'default' : health.score >= 50 ? 'secondary' : 'destructive'}
+                          className="tabular-nums text-[10px]"
+                        >
+                          Health {health.score}/100
+                        </Badge>
+                      </div>
+                    </div>
+                    {health.breakdown.length > 0 && (
+                      <div className="flex flex-wrap gap-1">
+                        {health.breakdown.map((line, i) => (
+                          <Badge key={i} variant="outline" className="text-[10px] font-normal">
+                            {line}
+                          </Badge>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
 
             {object.slug === 'quotes' && <QuoteLineItemsEditor record={record} />}
 
