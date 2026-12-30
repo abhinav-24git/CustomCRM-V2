@@ -15,9 +15,11 @@ import {
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import {
+  AlertTriangle,
   BarChart3,
   CheckSquare,
   ChevronDown,
+  Download,
   GripVertical,
   Home,
   LogOut,
@@ -31,9 +33,11 @@ import {
   Sun,
   Target,
   Users,
+  X,
   Zap,
 } from 'lucide-react';
 import { useCrmStore } from '@/store/useCrmStore';
+import { crmRepository } from '@/repositories/LocalStorageRepository';
 import { reorderById } from '@/lib/customization';
 import type { ObjectDefinition } from '@/types/crm';
 import { DynamicIcon } from '@/components/DynamicIcon';
@@ -101,6 +105,8 @@ export function AppLayout() {
     session,
     workspaces,
     activeBundle,
+    storageError,
+    dismissStorageError,
     switchWorkspace,
     reorderObjects,
     toggleThemeMode,
@@ -400,18 +406,18 @@ export function AppLayout() {
 
       {/* Main Content Area */}
       <div className="flex-1 flex flex-col min-w-0">
-        <header className="h-12 border-b px-4 flex items-center justify-between gap-4 bg-background">
+        <header className="h-12 border-b px-3 sm:px-4 flex items-center justify-between gap-2 sm:gap-4 bg-background">
           <Button
             variant="outline"
             size="sm"
-            className="h-8 w-64 justify-between text-xs text-muted-foreground font-normal"
+            className="h-8 w-40 sm:w-64 justify-between text-xs text-muted-foreground font-normal"
             onClick={() => setSearchOpen(true)}
           >
-            <span className="flex items-center gap-2">
-              <Search className="h-3.5 w-3.5" />
-              Search workspace...
+            <span className="flex items-center gap-2 truncate">
+              <Search className="h-3.5 w-3.5 shrink-0" />
+              <span className="truncate">Search workspace...</span>
             </span>
-            <kbd className="pointer-events-none inline-flex h-5 select-none items-center gap-1 rounded border bg-muted px-1.5 font-mono text-[10px] font-medium text-muted-foreground">
+            <kbd className="pointer-events-none hidden sm:inline-flex h-5 select-none items-center gap-1 rounded border bg-muted px-1.5 font-mono text-[10px] font-medium text-muted-foreground">
               Ctrl K
             </kbd>
           </Button>
@@ -442,7 +448,50 @@ export function AppLayout() {
           </div>
         </header>
 
-        <main className="flex-1 p-6 overflow-y-auto">
+        <main className="flex-1 p-4 sm:p-6 overflow-y-auto">
+          {storageError && (
+            <div
+              role="alert"
+              className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive"
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                <AlertTriangle className="h-4 w-4 shrink-0" />
+                <span>{storageError}</span>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                {crmRepository.getCorruptedRawBackup() && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="h-7 text-xs"
+                    onClick={() => {
+                      const raw = crmRepository.getCorruptedRawBackup();
+                      if (!raw) return;
+                      const blob = new Blob([raw], { type: 'application/json' });
+                      const url = URL.createObjectURL(blob);
+                      const a = document.createElement('a');
+                      a.href = url;
+                      a.download = 'corrupted-crm-backup.json';
+                      a.click();
+                      URL.revokeObjectURL(url);
+                    }}
+                  >
+                    <Download className="mr-1 h-3 w-3" />
+                    Export raw backup
+                  </Button>
+                )}
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="h-7 w-7"
+                  aria-label="Dismiss storage alert"
+                  onClick={dismissStorageError}
+                >
+                  <X className="h-3.5 w-3.5" />
+                </Button>
+              </div>
+            </div>
+          )}
           <Outlet />
         </main>
       </div>

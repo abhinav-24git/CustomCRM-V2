@@ -37,8 +37,10 @@ interface CrmState {
   session: UserSession | null;
   workspaces: Workspace[];
   activeBundle: WorkspaceBundle | null;
+  storageError: string | null;
 
   init: () => Promise<void>;
+  dismissStorageError: () => void;
   refreshActiveWorkspace: () => Promise<void>;
   loginDemo: () => Promise<void>;
   loginUser: (params: { name: string; email: string; mode: 'login' | 'signup' }) => Promise<'workspace' | 'onboarding'>;
@@ -113,6 +115,12 @@ export const useCrmStore = create<CrmState>((set, get) => ({
   session: null,
   workspaces: [],
   activeBundle: null,
+  storageError: null,
+
+  dismissStorageError: () => {
+    crmRepository.clearLastError();
+    set({ storageError: null });
+  },
 
   init: async () => {
     const session = await crmRepository.getSession();
@@ -123,11 +131,13 @@ export const useCrmStore = create<CrmState>((set, get) => ({
       activeBundle = await crmRepository.getWorkspaceBundle(session.activeWorkspaceId);
     }
 
+    const lastErr = crmRepository.getLastError();
     set({
       initialized: true,
       session,
       workspaces,
       activeBundle,
+      storageError: lastErr ? lastErr.message : null,
     });
   },
 
@@ -312,7 +322,13 @@ export const useCrmStore = create<CrmState>((set, get) => ({
       createdAt: now,
       updatedAt: now,
     };
-    const created = await crmRepository.createRecord(wsId, record);
+    let created: CrmRecord;
+    try {
+      created = await crmRepository.createRecord(wsId, record);
+    } catch (err) {
+      set({ storageError: err instanceof Error ? err.message : 'Failed to save record.' });
+      return null;
+    }
 
     // Run Operational automations on record_created (non-recursive, deduplicated)
     if (activeBundle.workspace.enabledModules.operational) {
@@ -326,22 +342,26 @@ export const useCrmStore = create<CrmState>((set, get) => ({
         actorId: session?.userId,
         automationDepth: 0,
       });
-      for (const task of res.createdTasks) {
-        await crmRepository.upsertTask(wsId, task);
-      }
-      if (Object.keys(res.fieldPatches).length > 0) {
-        const nextData = { ...created.data, ...res.fieldPatches };
-        const autoStage =
-          obj?.pipelineFieldKey && res.fieldPatches[obj.pipelineFieldKey]
-            ? String(res.fieldPatches[obj.pipelineFieldKey])
-            : undefined;
-        const nextHistory = autoStage
-          ? appendStageHistory(created.stageHistory, autoStage, new Date().toISOString())
-          : created.stageHistory;
-        await crmRepository.updateRecord(wsId, created.id, {
-          data: nextData,
-          stageHistory: nextHistory,
-        });
+      try {
+        for (const task of res.createdTasks) {
+          await crmRepository.upsertTask(wsId, task);
+        }
+        if (Object.keys(res.fieldPatches).length > 0) {
+          const nextData = { ...created.data, ...res.fieldPatches };
+          const autoStage =
+            obj?.pipelineFieldKey && res.fieldPatches[obj.pipelineFieldKey]
+              ? String(res.fieldPatches[obj.pipelineFieldKey])
+              : undefined;
+          const nextHistory = autoStage
+            ? appendStageHistory(created.stageHistory, autoStage, new Date().toISOString())
+            : created.stageHistory;
+          await crmRepository.updateRecord(wsId, created.id, {
+            data: nextData,
+            stageHistory: nextHistory,
+          });
+        }
+      } catch (err) {
+        set({ storageError: err instanceof Error ? err.message : 'Failed to run automation write.' });
       }
     }
 
@@ -379,7 +399,13 @@ export const useCrmStore = create<CrmState>((set, get) => ({
       }
     }
 
-    const updated = await crmRepository.updateRecord(wsId, recordId, nextPatch);
+    let updated: CrmRecord;
+    try {
+      updated = await crmRepository.updateRecord(wsId, recordId, nextPatch);
+    } catch (err) {
+      set({ storageError: err instanceof Error ? err.message : 'Failed to save changes.' });
+      return;
+    }
 
     // Run Operational automations on stage_changed (non-recursive, deduplicated)
     if (activeBundle.workspace.enabledModules.operational && previousRecord) {

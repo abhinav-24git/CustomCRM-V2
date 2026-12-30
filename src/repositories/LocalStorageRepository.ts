@@ -48,9 +48,25 @@ class MemoryStorage implements StorageLike {
   }
 }
 
+export type StorageErrorCode = 'QUOTA_EXCEEDED' | 'CORRUPTED_DATA' | 'WRITE_FAILED';
+
+export class StorageError extends Error {
+  code: StorageErrorCode;
+  rawData?: string;
+
+  constructor(code: StorageErrorCode, message: string, rawData?: string) {
+    super(message);
+    this.name = 'StorageError';
+    this.code = code;
+    this.rawData = rawData;
+  }
+}
+
 export class LocalStorageRepository implements ICrmRepository {
   private storage: StorageLike;
   private storageKey: string;
+  private lastCorruptedRaw: string | null = null;
+  private lastStorageError: StorageError | null = null;
 
   constructor(storage?: StorageLike, storageKey = STORAGE_KEY) {
     if (storage) {
@@ -63,6 +79,24 @@ export class LocalStorageRepository implements ICrmRepository {
     this.storageKey = storageKey;
   }
 
+  getLastError(): StorageError | null {
+    return this.lastStorageError;
+  }
+
+  clearLastError(): void {
+    this.lastStorageError = null;
+  }
+
+  getCorruptedRawBackup(): string | null {
+    return this.lastCorruptedRaw;
+  }
+
+  getUsageBytes(): number {
+    const raw = this.storage.getItem(this.storageKey);
+    if (!raw) return 0;
+    return raw.length * 2; // Approximate UTF-16 byte size used by browser localStorage
+  }
+
   private readDb(): PersistedDatabase {
     const raw = this.storage.getItem(this.storageKey);
     if (!raw) {
@@ -73,8 +107,20 @@ export class LocalStorageRepository implements ICrmRepository {
       };
     }
     try {
-      return migrateDatabase(JSON.parse(raw));
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== 'object') {
+        throw new Error('Stored data is not an object.');
+      }
+      this.lastCorruptedRaw = null;
+      return migrateDatabase(parsed);
     } catch {
+      this.lastCorruptedRaw = raw;
+      const err = new StorageError(
+        'CORRUPTED_DATA',
+        'Saved workspace data appears corrupted and could not be read. Export the raw backup before resetting to avoid data loss.',
+        raw
+      );
+      this.lastStorageError = err;
       return {
         schemaVersion: CURRENT_SCHEMA_VERSION,
         session: null,
@@ -84,8 +130,37 @@ export class LocalStorageRepository implements ICrmRepository {
   }
 
   private writeDb(db: PersistedDatabase): void {
+    if (this.lastCorruptedRaw) {
+      const err = new StorageError(
+        'CORRUPTED_DATA',
+        'Write blocked to avoid overwriting corrupted saved data. Please export or reset your storage first.',
+        this.lastCorruptedRaw
+      );
+      this.lastStorageError = err;
+      throw err;
+    }
+
     db.schemaVersion = CURRENT_SCHEMA_VERSION;
-    this.storage.setItem(this.storageKey, JSON.stringify(db));
+    const serialized = JSON.stringify(db);
+    try {
+      this.storage.setItem(this.storageKey, serialized);
+      this.lastStorageError = null;
+    } catch (err) {
+      const isQuota =
+        err instanceof Error &&
+        (err.name === 'QuotaExceededError' ||
+          err.name === 'NS_ERROR_DOM_QUOTA_REACHED' ||
+          /quota|full|exceeded/i.test(err.message));
+
+      const storageErr = new StorageError(
+        isQuota ? 'QUOTA_EXCEEDED' : 'WRITE_FAILED',
+        isQuota
+          ? 'Browser storage is full. Export a workspace backup and remove old workspaces or records before making more changes.'
+          : `Could not save changes to browser storage: ${err instanceof Error ? err.message : 'unknown error'}`
+      );
+      this.lastStorageError = storageErr;
+      throw storageErr;
+    }
   }
 
   private requireBundle(db: PersistedDatabase, workspaceId: string): WorkspaceBundle {

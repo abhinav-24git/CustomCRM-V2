@@ -122,8 +122,6 @@ function SortableFieldRow({
           </div>
           <p className="text-[11px] text-muted-foreground">
             {AVAILABLE_FIELD_TYPES.find((t) => t.value === field.type)?.label ?? field.type}
-            {' • '}
-            key: <code className="text-[10px]">{field.key}</code>
           </p>
         </div>
       </div>
@@ -475,7 +473,7 @@ export function ObjectAndFieldStudio() {
               Fields for {selectedObj?.pluralName ?? 'Object'}
             </CardTitle>
             <CardDescription className="text-xs">
-              Drag to reorder. Internal field keys stay stable when labels are renamed.
+              Drag fields to reorder. Renaming a label keeps all saved data safely connected.
             </CardDescription>
           </div>
           {selectedObj && (
@@ -596,7 +594,7 @@ export function ObjectAndFieldStudio() {
             <DialogTitle>{editingField ? 'Edit field' : 'Add field'}</DialogTitle>
             <DialogDescription>
               {editingField
-                ? `Internal key "${editingField.key}" remains unchanged when renaming.`
+                ? 'Renaming this label keeps all existing record values safely linked.'
                 : `Add a new field to ${selectedObj?.pluralName}.`}
             </DialogDescription>
           </DialogHeader>

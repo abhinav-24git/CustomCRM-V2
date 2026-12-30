@@ -174,8 +174,8 @@ export function PipelineAndTermsEditor() {
         <CardContent className="space-y-2.5">
           {objects.map((obj) => (
             <div key={obj.id} className="grid grid-cols-1 sm:grid-cols-3 gap-2 items-center">
-              <span className="text-xs text-muted-foreground">
-                Object: <code className="text-[11px]">{obj.slug}</code>
+              <span className="text-xs text-muted-foreground truncate">
+                {obj.pluralName}
               </span>
               <Input
                 className="h-8 text-xs"
