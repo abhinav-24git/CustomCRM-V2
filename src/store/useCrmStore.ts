@@ -7,14 +7,19 @@ import {
 import type {
   ActivityItem,
   AutomationRule,
+  CrmGoal,
   CrmModuleId,
   CrmRecord,
+  DashboardWidget,
   DependencyReport,
+  HealthScoreRuleConfig,
   IndustryType,
+  LtvRuleConfig,
   ObjectDefinition,
   PipelineStage,
   QuoteLineItem,
   SavedView,
+  SegmentDefinition,
   TaskItem,
   TeamMember,
   TeamSize,
@@ -88,6 +93,17 @@ interface CrmState {
   deleteAutomation: (ruleId: string) => Promise<void>;
   upsertTeamMember: (member: TeamMember) => Promise<void>;
   deleteTeamMember: (memberId: string) => Promise<void>;
+
+  // Phase 5B: Analytical & Strategic CRM
+  upsertWidget: (widget: DashboardWidget) => Promise<void>;
+  deleteWidget: (widgetId: string) => Promise<void>;
+  reorderWidgets: (orderedIds: string[]) => Promise<void>;
+  upsertGoal: (goal: CrmGoal) => Promise<void>;
+  deleteGoal: (goalId: string) => Promise<void>;
+  upsertSegment: (segment: SegmentDefinition) => Promise<void>;
+  deleteSegment: (segmentId: string) => Promise<void>;
+  updateLtvRule: (rule: LtvRuleConfig) => Promise<void>;
+  updateHealthScoreRule: (rule: HealthScoreRuleConfig) => Promise<void>;
 }
 
 export const useCrmStore = create<CrmState>((set, get) => ({
@@ -664,6 +680,70 @@ export const useCrmStore = create<CrmState>((set, get) => ({
     const { activeBundle } = get();
     if (!activeBundle) return;
     await crmRepository.deleteTeamMember(activeBundle.workspace.id, memberId);
+    await get().refreshActiveWorkspace();
+  },
+
+  // --- Phase 5B: Analytical & Strategic CRM ---
+  upsertWidget: async (widget) => {
+    const { activeBundle } = get();
+    if (!activeBundle) return;
+    await crmRepository.upsertWidget(activeBundle.workspace.id, widget);
+    await get().refreshActiveWorkspace();
+  },
+
+  deleteWidget: async (widgetId) => {
+    const { activeBundle } = get();
+    if (!activeBundle) return;
+    await crmRepository.deleteWidget(activeBundle.workspace.id, widgetId);
+    await get().refreshActiveWorkspace();
+  },
+
+  reorderWidgets: async (orderedIds) => {
+    const { activeBundle } = get();
+    if (!activeBundle) return;
+    await crmRepository.reorderWidgets(activeBundle.workspace.id, orderedIds);
+    await get().refreshActiveWorkspace();
+  },
+
+  upsertGoal: async (goal) => {
+    const { activeBundle } = get();
+    if (!activeBundle) return;
+    await crmRepository.upsertGoal(activeBundle.workspace.id, goal);
+    await get().refreshActiveWorkspace();
+  },
+
+  deleteGoal: async (goalId) => {
+    const { activeBundle } = get();
+    if (!activeBundle) return;
+    await crmRepository.deleteGoal(activeBundle.workspace.id, goalId);
+    await get().refreshActiveWorkspace();
+  },
+
+  upsertSegment: async (segment) => {
+    const { activeBundle } = get();
+    if (!activeBundle) return;
+    await crmRepository.upsertSegment(activeBundle.workspace.id, segment);
+    await get().refreshActiveWorkspace();
+  },
+
+  deleteSegment: async (segmentId) => {
+    const { activeBundle } = get();
+    if (!activeBundle) return;
+    await crmRepository.deleteSegment(activeBundle.workspace.id, segmentId);
+    await get().refreshActiveWorkspace();
+  },
+
+  updateLtvRule: async (rule) => {
+    const { activeBundle } = get();
+    if (!activeBundle) return;
+    await crmRepository.updateLtvRule(activeBundle.workspace.id, rule);
+    await get().refreshActiveWorkspace();
+  },
+
+  updateHealthScoreRule: async (rule) => {
+    const { activeBundle } = get();
+    if (!activeBundle) return;
+    await crmRepository.updateHealthScoreRule(activeBundle.workspace.id, rule);
     await get().refreshActiveWorkspace();
   },
 }));
