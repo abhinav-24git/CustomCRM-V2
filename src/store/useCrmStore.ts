@@ -30,6 +30,7 @@ import type {
 import { generateId } from '@/lib/formatters';
 import { evaluateAutomations, summarizeQuoteLineItems } from '@/lib/automations';
 import { appendStageHistory } from '@/lib/stageHistory';
+import { cloneBundleIntoWorkspace } from '@/lib/customization';
 
 interface CrmState {
   initialized: boolean;
@@ -668,7 +669,6 @@ export const useCrmStore = create<CrmState>((set, get) => ({
   importConfigIntoCurrentWorkspace: async (bundle) => {
     const { activeBundle } = get();
     if (!activeBundle) return;
-    const { cloneBundleIntoWorkspace } = await import('@/lib/customization');
     const cloned = cloneBundleIntoWorkspace(
       bundle,
       activeBundle.workspace.id,
@@ -692,7 +692,6 @@ export const useCrmStore = create<CrmState>((set, get) => ({
       ownerName: session?.name,
       ownerEmail: session?.email,
     });
-    const { cloneBundleIntoWorkspace } = await import('@/lib/customization');
     const scoped = cloneBundleIntoWorkspace(fresh, ws.id, ws.name);
     await crmRepository.saveWorkspaceBundle(scoped);
     await get().refreshActiveWorkspace();

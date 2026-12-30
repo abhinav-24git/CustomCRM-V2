@@ -33,6 +33,14 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import {
   Sheet,
   SheetContent,
   SheetDescription,
@@ -67,10 +75,11 @@ export function RecordDetailSheet({
   const [attachmentName, setAttachmentName] = useState('');
 
   const [taskTitle, setTaskTitle] = useState('');
-  const [taskDue, setTaskDue] = useState(new Date().toISOString().slice(0, 10));
+  const [taskDue, setTaskDue] = useState(() => new Date().toISOString().slice(0, 10));
   const [taskAssignee, setTaskAssignee] = useState('');
   const [mentions, setMentions] = useState<string[]>([]);
   const [converting, setConverting] = useState(false);
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
 
   if (!activeBundle || !recordId) return null;
 
@@ -211,10 +220,7 @@ export function RecordDetailSheet({
               size="icon"
               className="h-8 w-8 text-muted-foreground hover:text-destructive"
               title={`Delete ${object.singularName}`}
-              onClick={async () => {
-                await deleteRecord(record.id);
-                onClose();
-              }}
+              onClick={() => setConfirmDeleteOpen(true)}
             >
               <Trash2 className="h-4 w-4" />
             </Button>
@@ -586,6 +592,32 @@ export function RecordDetailSheet({
           </TabsContent>
         </Tabs>
       </SheetContent>
+
+      <Dialog open={confirmDeleteOpen} onOpenChange={setConfirmDeleteOpen}>
+        <DialogContent className="sm:max-w-sm">
+          <DialogHeader>
+            <DialogTitle>Delete {object.singularName}?</DialogTitle>
+            <DialogDescription>
+              This will permanently delete <strong>{recordTitle}</strong> and its activity history.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setConfirmDeleteOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              variant="destructive"
+              onClick={async () => {
+                await deleteRecord(record.id);
+                setConfirmDeleteOpen(false);
+                onClose();
+              }}
+            >
+              Delete
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </Sheet>
   );
 }

@@ -19,7 +19,7 @@ export function TasksPage() {
   const { activeBundle, session, upsertTask, deleteTask } = useCrmStore();
   const [filter, setFilter] = useState<'open' | 'completed' | 'all'>('open');
   const [title, setTitle] = useState('');
-  const [dueDate, setDueDate] = useState(new Date().toISOString().slice(0, 10));
+  const [dueDate, setDueDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [reminderDate, setReminderDate] = useState('');
   const [priority, setPriority] = useState<TaskItem['priority']>('medium');
   const [assigneeId, setAssigneeId] = useState('');

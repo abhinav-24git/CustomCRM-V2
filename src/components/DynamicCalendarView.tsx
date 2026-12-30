@@ -45,7 +45,7 @@ export function DynamicCalendarView({
   const [cursorDate, setCursorDate] = useState<Date>(() => new Date());
   const [showTasks, setShowTasks] = useState(true);
 
-  const todayKey = toDateKey(new Date());
+  const [todayKey] = useState(() => toDateKey(new Date()));
 
   const gridDays = useMemo(() => {
     return mode === 'month'
