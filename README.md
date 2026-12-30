@@ -4,6 +4,8 @@ A minimalist, metadata-driven CRM prototype built with React, TypeScript, Vite, 
 
 > **Prototype Status:** There is **no backend server or real authentication**. All data is persisted locally in your browser via `localStorage` behind an async `ICrmRepository` abstraction (`LocalStorageRepository`), designed so it can later be swapped for Supabase/Postgres.
 
+> **Full User Guide:** For a complete feature-by-feature walkthrough, customization guide, industry workflows, analytics formulas, and troubleshooting, see **[USER_GUIDE.md](./USER_GUIDE.md)**.
+
 ---
 
 ## Architecture Overview
