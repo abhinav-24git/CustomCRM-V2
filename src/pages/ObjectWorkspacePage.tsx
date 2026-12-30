@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useParams } from 'react-router-dom';
+import { useNavigate, useParams } from 'react-router-dom';
 import { Bookmark, Calendar, Kanban, Plus, Star, Table2, Trash2 } from 'lucide-react';
 import { useCrmStore } from '@/store/useCrmStore';
 import { generateId } from '@/lib/formatters';
@@ -7,6 +7,7 @@ import type { SavedView, ViewType } from '@/types/crm';
 import { DynamicIcon } from '@/components/DynamicIcon';
 import { DynamicTableView } from '@/components/DynamicTableView';
 import { CreateRecordDialog } from '@/components/CreateRecordDialog';
+import { RecordDetailSheet } from '@/components/RecordDetailSheet';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -19,6 +20,7 @@ import {
 } from '@/components/ui/dialog';
 
 export function ObjectWorkspacePage() {
+  const navigate = useNavigate();
   const { objectId } = useParams<{ objectId: string }>();
   const {
     activeBundle,
@@ -263,8 +265,18 @@ export function ObjectWorkspacePage() {
         </DialogContent>
       </Dialog>
 
-      {/* Placeholder indicator for selectedRecordId until Sub-stage 2 Side Panel */}
-      {selectedRecordId && null}
+      {/* Record Detail Side Panel */}
+      <RecordDetailSheet
+        recordId={selectedRecordId}
+        object={obj}
+        onClose={() => setSelectedRecordId(null)}
+        onSelectRecord={(targetObjId, targetRecId) => {
+          if (targetObjId !== obj.id) {
+            navigate(`/app/objects/${targetObjId}`);
+          }
+          setTimeout(() => setSelectedRecordId(targetRecId), 50);
+        }}
+      />
     </div>
   );
 }
