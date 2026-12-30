@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Home, Moon, Settings, SlidersHorizontal, Sun } from 'lucide-react';
+import { CheckSquare, Home, Moon, Settings, SlidersHorizontal, Sun, Users, Zap } from 'lucide-react';
 import { useCrmStore } from '@/store/useCrmStore';
 import { DynamicIcon } from '@/components/DynamicIcon';
 import {
@@ -68,6 +68,37 @@ export function CommandSearchModal({
               <span>{obj.pluralName}</span>
             </CommandItem>
           ))}
+          <CommandItem
+            onSelect={() => {
+              navigate('/app/tasks');
+              onOpenChange(false);
+            }}
+          >
+            <CheckSquare className="mr-2 h-4 w-4" />
+            <span>Tasks &amp; Reminders</span>
+          </CommandItem>
+          {activeBundle.workspace.enabledModules.operational && (
+            <CommandItem
+              onSelect={() => {
+                navigate('/app/automations');
+                onOpenChange(false);
+              }}
+            >
+              <Zap className="mr-2 h-4 w-4" />
+              <span>Automations</span>
+            </CommandItem>
+          )}
+          {activeBundle.workspace.enabledModules.collaborative && (
+            <CommandItem
+              onSelect={() => {
+                navigate('/app/team');
+                onOpenChange(false);
+              }}
+            >
+              <Users className="mr-2 h-4 w-4" />
+              <span>Team &amp; Timeline</span>
+            </CommandItem>
+          )}
           <CommandItem
             onSelect={() => {
               navigate('/app/modules');

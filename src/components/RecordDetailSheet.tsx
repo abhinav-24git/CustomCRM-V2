@@ -17,6 +17,7 @@ import { useCrmStore } from '@/store/useCrmStore';
 import { formatDateIN, formatDateTimeIST, generateId } from '@/lib/formatters';
 import type { ActivityItem, CrmRecord, ObjectDefinition } from '@/types/crm';
 import { DynamicFieldInput } from '@/components/DynamicFieldControl';
+import { QuoteLineItemsEditor } from '@/components/QuoteLineItemsEditor';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -67,6 +68,7 @@ export function RecordDetailSheet({
   const [taskTitle, setTaskTitle] = useState('');
   const [taskDue, setTaskDue] = useState(new Date().toISOString().slice(0, 10));
   const [taskAssignee, setTaskAssignee] = useState('');
+  const [mentions, setMentions] = useState<string[]>([]);
   const [converting, setConverting] = useState(false);
 
   if (!activeBundle || !recordId) return null;
@@ -149,10 +151,12 @@ export function RecordDetailSheet({
         activityTitle.trim() ||
         `${activityType.charAt(0).toUpperCase() + activityType.slice(1)} logged`,
       body: activityBody.trim() || undefined,
+      mentions: mentions.length > 0 ? mentions : undefined,
       createdBy: session?.userId ?? 'user',
     });
     setActivityTitle('');
     setActivityBody('');
+    setMentions([]);
   };
 
   const handleCreateTask = async (e: React.FormEvent) => {
@@ -265,7 +269,8 @@ export function RecordDetailSheet({
               ))}
             </div>
 
-            {activeBundle.teamMembers.length > 1 && (
+            {activeBundle.workspace.enabledModules.collaborative &&
+              activeBundle.teamMembers.length > 0 && (
               <div className="space-y-1 pt-2 border-t">
                 <Label className="text-xs text-muted-foreground">Assignee</Label>
                 <Select
@@ -290,6 +295,8 @@ export function RecordDetailSheet({
                 </Select>
               </div>
             )}
+
+            {object.slug === 'quotes' && <QuoteLineItemsEditor record={record} />}
 
             {relatedRecords.length > 0 && (
               <div className="space-y-2 pt-3 border-t">
@@ -375,6 +382,35 @@ export function RecordDetailSheet({
                   />
                 </>
               )}
+
+              {activeBundle.workspace.enabledModules.collaborative &&
+                activeBundle.teamMembers.length > 0 &&
+                activityType !== 'attachment' && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-[10px] text-muted-foreground">@mention:</span>
+                    {activeBundle.teamMembers.map((m) => {
+                      const active = mentions.includes(m.id);
+                      return (
+                        <button
+                          key={m.id}
+                          type="button"
+                          onClick={() =>
+                            setMentions((prev) =>
+                              active ? prev.filter((id) => id !== m.id) : [...prev, m.id]
+                            )
+                          }
+                          className={`rounded-full border px-2 py-0.5 text-[10px] transition-colors ${
+                            active
+                              ? 'bg-primary text-primary-foreground border-primary'
+                              : 'bg-background text-muted-foreground hover:bg-accent'
+                          }`}
+                        >
+                          @{m.name.split(' ')[0]}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
 
               <div className="flex justify-end">
                 <Button type="submit" size="sm" className="h-7 text-xs">

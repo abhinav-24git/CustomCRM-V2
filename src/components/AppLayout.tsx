@@ -15,6 +15,7 @@ import {
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import {
+  CheckSquare,
   ChevronDown,
   GripVertical,
   Home,
@@ -27,6 +28,8 @@ import {
   Settings,
   SlidersHorizontal,
   Sun,
+  Users,
+  Zap,
 } from 'lucide-react';
 import { useCrmStore } from '@/store/useCrmStore';
 import { reorderById } from '@/lib/customization';
@@ -122,7 +125,14 @@ export function AppLayout() {
   if (!activeBundle) return null;
 
   const visibleObjects = activeBundle.objects
-    .filter((o) => !o.hidden)
+    .filter((o) => {
+      if (o.hidden) return false;
+      // Disabling Operational hides Support Tickets nav without deleting data
+      if (o.slug === 'tickets' && !activeBundle.workspace.enabledModules.operational) {
+        return false;
+      }
+      return true;
+    })
     .sort((a, b) => a.navOrder - b.navOrder);
 
   const handleLogout = async () => {
@@ -244,6 +254,54 @@ export function AppLayout() {
               ))}
             </SortableContext>
           </DndContext>
+
+          <Separator className="my-2" />
+
+          <NavLink
+            to="/app/tasks"
+            className={({ isActive }) =>
+              `flex items-center gap-2.5 rounded-md px-2 py-1.5 text-sm transition-colors ${
+                isActive
+                  ? 'bg-accent text-accent-foreground font-medium'
+                  : 'text-muted-foreground hover:bg-accent/60 hover:text-foreground'
+              }`
+            }
+          >
+            <CheckSquare className="h-4 w-4 shrink-0" />
+            {!collapsed && <span>Tasks</span>}
+          </NavLink>
+
+          {activeBundle.workspace.enabledModules.operational && (
+            <NavLink
+              to="/app/automations"
+              className={({ isActive }) =>
+                `flex items-center gap-2.5 rounded-md px-2 py-1.5 text-sm transition-colors ${
+                  isActive
+                    ? 'bg-accent text-accent-foreground font-medium'
+                    : 'text-muted-foreground hover:bg-accent/60 hover:text-foreground'
+                }`
+              }
+            >
+              <Zap className="h-4 w-4 shrink-0" />
+              {!collapsed && <span>Automations</span>}
+            </NavLink>
+          )}
+
+          {activeBundle.workspace.enabledModules.collaborative && (
+            <NavLink
+              to="/app/team"
+              className={({ isActive }) =>
+                `flex items-center gap-2.5 rounded-md px-2 py-1.5 text-sm transition-colors ${
+                  isActive
+                    ? 'bg-accent text-accent-foreground font-medium'
+                    : 'text-muted-foreground hover:bg-accent/60 hover:text-foreground'
+                }`
+              }
+            >
+              <Users className="h-4 w-4 shrink-0" />
+              {!collapsed && <span>Team &amp; Timeline</span>}
+            </NavLink>
+          )}
 
           <Separator className="my-2" />
 

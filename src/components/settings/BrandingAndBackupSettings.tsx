@@ -170,7 +170,7 @@ export function BrandingAndBackupSettings() {
         <CardHeader className="pb-3">
           <CardTitle className="text-sm">Configuration Backup</CardTitle>
           <CardDescription className="text-xs">
-            Export your workspace setup (objects, fields, pipelines, views, and records) as a versioned backup file, or import one into this workspace.
+            Export includes your complete workspace configuration <strong>and all records</strong> (objects, fields, pipelines, views, widgets, automations, segments, goals, team members, and records).
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
