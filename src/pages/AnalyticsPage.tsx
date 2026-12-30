@@ -118,42 +118,52 @@ function SortableWidgetCard({
     }
 
     if (widget.type === 'funnel') {
-      const { steps, overallWinRate } = computeFunnelConversion(
+      const funnel = computeFunnelConversion(
         object,
         filteredRecords,
         widget.metricFieldKey
       );
-      if (steps.length === 0) {
+      if (funnel.steps.length === 0) {
         return (
           <p className="py-8 text-center text-xs text-muted-foreground">
             No pipeline stages configured for {object.pluralName}.
           </p>
         );
       }
-      const maxCount = Math.max(1, ...steps.map((s) => s.count));
+      const maxReached = Math.max(1, ...funnel.steps.map((s) => s.reachedCount));
       return (
         <div className="space-y-3">
-          <div className="flex items-center justify-between text-xs text-muted-foreground">
-            <span>{filteredRecords.length} total records</span>
-            <Badge variant="secondary" className="text-[11px] font-normal">
-              Win rate: {overallWinRate}%
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+            <span>
+              {funnel.totalRecords} total
+              {funnel.wonCount > 0 ? ` • ${funnel.wonCount} won` : ''}
+              {funnel.lostCount > 0 ? ` • ${funnel.lostCount} lost` : ''}
+              {funnel.unassignedCount > 0 ? ` • ${funnel.unassignedCount} unassigned` : ''}
+            </span>
+            <Badge
+              variant="secondary"
+              className="text-[11px] font-normal"
+              title="Won records divided by all records (open + won + lost)"
+            >
+              Overall win rate: {funnel.overallWinRate}%
             </Badge>
           </div>
           <div className="space-y-2.5">
-            {steps.map((step, idx) => (
+            {funnel.steps.map((step, idx) => (
               <div key={step.stageId} className="space-y-1 text-xs">
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-medium truncate">{step.label}</span>
                   <span className="text-muted-foreground tabular-nums shrink-0">
-                    {step.count} ({step.value > 0 ? formatINR(step.value, true) : '—'})
-                    {idx > 0 ? ` • ${step.conversionFromPrev}%` : ''}
+                    {step.reachedCount} reached ({step.count} here
+                    {step.value > 0 ? `, ${formatINR(step.value, true)}` : ''})
+                    {idx > 0 ? ` • ${step.conversionFromPrev}% step` : ''}
                   </span>
                 </div>
                 <div className="h-2.5 w-full rounded-full bg-muted overflow-hidden">
                   <div
                     className="h-full rounded-full transition-all"
                     style={{
-                      width: `${Math.max(step.count > 0 ? 6 : 0, (step.count / maxCount) * 100)}%`,
+                      width: `${Math.max(step.reachedCount > 0 ? 6 : 0, (step.reachedCount / maxReached) * 100)}%`,
                       backgroundColor: step.color,
                     }}
                   />
@@ -161,6 +171,12 @@ function SortableWidgetCard({
               </div>
             ))}
           </div>
+          <p className="text-[10px] text-muted-foreground pt-1 border-t">
+            Cumulative funnel excludes lost records from active stages.
+            Chained conversion: {funnel.chainedConversionRate}% (
+            {funnel.steps[funnel.steps.length - 1]?.reachedCount ?? 0} of{' '}
+            {funnel.steps[0]?.reachedCount ?? 0} active).
+          </p>
         </div>
       );
     }

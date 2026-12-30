@@ -165,14 +165,79 @@ describe('Phase 5B.1: Hand-Checked Analytical & Strategic Metrics', () => {
     expect(series.data.find((d) => d.key === 'Referral')?.value).toBe(250000);
 
     const funnel = computeFunnelConversion(dealsObj, dealRecords, 'amount');
-    // new: 2 (100%), demo: 1 (50% of 2), won: 1 (100% of 1); overall win rate: 1/4 = 25%
+    // Snapshot counts: new=2 (150k), demo=1 (150k), won=1 (200k), lost=0, total=4
+    // Cumulative reached: new=4, demo=2, won=1
+    // Step conversions: new=100%, demo=2/4=50%, won=1/2=50%
+    // Chained: 100% * 50% * 50% = 25% == won(1)/reached[0](4) == overallWinRate (25%)
     expect(funnel.steps[0].count).toBe(2);
+    expect(funnel.steps[0].reachedCount).toBe(4);
     expect(funnel.steps[0].value).toBe(150000);
+    expect(funnel.steps[0].conversionFromPrev).toBe(100);
+
     expect(funnel.steps[1].count).toBe(1);
+    expect(funnel.steps[1].reachedCount).toBe(2);
     expect(funnel.steps[1].conversionFromPrev).toBe(50);
+
     expect(funnel.steps[2].count).toBe(1);
-    expect(funnel.steps[2].conversionFromPrev).toBe(100);
+    expect(funnel.steps[2].reachedCount).toBe(1);
+    expect(funnel.steps[2].conversionFromPrev).toBe(50);
+
+    expect(funnel.totalRecords).toBe(4);
+    expect(funnel.wonCount).toBe(1);
+    expect(funnel.lostCount).toBe(0);
+    expect(funnel.chainedConversionRate).toBe(25);
     expect(funnel.overallWinRate).toBe(25);
+  });
+
+  it('handles Lost, skipped stages, empty stages, and unassigned records in funnel conversion', () => {
+    const objWithLost: ObjectDefinition = {
+      ...dealsObj,
+      stages: [
+        { id: 'new', label: 'New', color: '#6366f1', order: 0 },
+        { id: 'qual', label: 'Qualified', color: '#0ea5e9', order: 1 },
+        { id: 'prop', label: 'Proposal', color: '#f59e0b', order: 2 },
+        { id: 'won', label: 'Won', color: '#10b981', order: 3, isWon: true },
+        { id: 'lost', label: 'Lost', color: '#64748b', order: 4, isLost: true },
+      ],
+    };
+
+    // 5 records:
+    // - 1 in 'new'
+    // - 0 in 'qual' (empty/skipped stage)
+    // - 1 in 'prop' (skipped 'qual')
+    // - 1 in 'won'
+    // - 1 in 'lost'
+    // - 1 unassigned (no stage)
+    const sample: CrmRecord[] = [
+      { id: 'r1', workspaceId: wsId, objectId: 'obj_deals', data: { name: 'R1', stage: 'new', amount: 10 }, createdAt: '', updatedAt: '' },
+      { id: 'r2', workspaceId: wsId, objectId: 'obj_deals', data: { name: 'R2', stage: 'prop', amount: 20 }, createdAt: '', updatedAt: '' },
+      { id: 'r3', workspaceId: wsId, objectId: 'obj_deals', data: { name: 'R3', stage: 'won', amount: 30 }, createdAt: '', updatedAt: '' },
+      { id: 'r4', workspaceId: wsId, objectId: 'obj_deals', data: { name: 'R4', stage: 'lost', amount: 40 }, createdAt: '', updatedAt: '' },
+      { id: 'r5', workspaceId: wsId, objectId: 'obj_deals', data: { name: 'R5', amount: 50 }, createdAt: '', updatedAt: '' },
+    ];
+
+    const res = computeFunnelConversion(objWithLost, sample, 'amount');
+    // Active funnel excludes 'lost' and unassigned: reached counts = [3, 2, 2, 1]
+    expect(res.steps.map((s) => s.stageId)).toEqual(['new', 'qual', 'prop', 'won']);
+    expect(res.steps.map((s) => s.count)).toEqual([1, 0, 1, 1]);
+    expect(res.steps.map((s) => s.reachedCount)).toEqual([3, 2, 2, 1]);
+    // Step conversions:
+    // new: 100%, qual: 2/3 = 66.7%, prop: 2/2 = 100%, won: 1/2 = 50%
+    expect(res.steps.map((s) => s.conversionFromPrev)).toEqual([100, 66.7, 100, 50]);
+    expect(res.lostCount).toBe(1);
+    expect(res.wonCount).toBe(1);
+    expect(res.unassignedCount).toBe(1);
+    expect(res.totalRecords).toBe(5);
+    // Chained = won(1) / reached[0](3) = 33.3%
+    expect(res.chainedConversionRate).toBe(33.3);
+    // Overall win rate = won(1) / total(5) = 20%
+    expect(res.overallWinRate).toBe(20);
+
+    // Empty dataset check
+    const empty = computeFunnelConversion(objWithLost, [], 'amount');
+    expect(empty.steps.every((s) => s.reachedCount === 0 && s.conversionFromPrev === 0)).toBe(true);
+    expect(empty.chainedConversionRate).toBe(0);
+    expect(empty.overallWinRate).toBe(0);
   });
 
   it('filters records by date range preset', () => {

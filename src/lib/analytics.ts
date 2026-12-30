@@ -19,9 +19,35 @@ export interface FunnelStep {
   stageId: string;
   label: string;
   color: string;
+  /** Number of records currently sitting in this exact stage (snapshot count). */
   count: number;
+  /** Cumulative number of non-lost records at this stage OR any later non-lost stage. */
+  reachedCount: number;
+  /** Sum of currency field for records currently sitting in this exact stage. */
   value: number;
-  conversionFromPrev: number; // percentage 0-100
+  /**
+   * Cumulative step-to-step conversion percentage:
+   * - Stage 0: 100% if reachedCount > 0 else 0%
+   * - Stage i: (reachedCount[i] / reachedCount[i - 1]) * 100
+   * Mathematically chains with overallWonOfFunnelRate when no records skip into Lost.
+   */
+  conversionFromPrev: number;
+}
+
+export interface FunnelConversionResult {
+  steps: FunnelStep[];
+  /** Total records in the dataset (including open, won, and lost). */
+  totalRecords: number;
+  /** Count of records currently in a stage marked `isWon`. */
+  wonCount: number;
+  /** Count of records currently in a stage marked `isLost`. */
+  lostCount: number;
+  /** Count of records with no stage or a stage ID no longer in `object.stages`. */
+  unassignedCount: number;
+  /** Overall win rate = wonCount / totalRecords * 100. */
+  overallWinRate: number;
+  /** Product of step conversions (0-100) across funnel stages (= wonCount / reachedCount[0]). */
+  chainedConversionRate: number;
 }
 
 const DEFAULT_COLORS = [
@@ -202,54 +228,119 @@ export function computeWidgetSeries(
 }
 
 /**
- * Computes funnel steps and conversion percentages across pipeline stages.
+ * Computes a cumulative sales funnel across non-lost pipeline stages.
+ *
+ * Formulas:
+ * - `stage.count` (snapshot): records whose current stage === stage.id
+ * - `stage.reachedCount` (cumulative): sum of `count` from this stage through all later non-lost stages
+ * - `conversionFromPrev[0]`: 100% if `reachedCount[0] > 0`, else 0%
+ * - `conversionFromPrev[i]`: `(reachedCount[i] / reachedCount[i - 1]) * 100`
+ * - `overallWinRate`: `(wonCount / totalRecords) * 100`
+ *
+ * Assumptions & edge cases:
+ * - Without stage-history timestamps, records at a later non-lost stage (e.g. Won) are assumed
+ *   to have passed through earlier active stages (so skipped stages count toward earlier cumulative totals).
+ * - Lost records (`isLost: true`) are excluded from the active stage bars so they don't inflate
+ *   later stages, but ARE included in `totalRecords` (denominator of `overallWinRate`) and reported in `lostCount`.
+ * - Empty stages preserve `reachedCount` from later stages, giving 100% step conversion or 0% if none reached.
  */
 export function computeFunnelConversion(
   object: ObjectDefinition | undefined,
   records: CrmRecord[],
   valueFieldKey?: string
-): { steps: FunnelStep[]; overallWinRate: number } {
+): FunnelConversionResult {
   if (!object || !object.pipelineFieldKey || !object.stages?.length) {
-    return { steps: [], overallWinRate: 0 };
+    return {
+      steps: [],
+      totalRecords: records.length,
+      wonCount: 0,
+      lostCount: 0,
+      unassignedCount: records.length,
+      overallWinRate: 0,
+      chainedConversionRate: 0,
+    };
   }
 
-  const stages = [...object.stages].sort((a, b) => a.order - b.order);
+  const allStages = [...object.stages].sort((a, b) => a.order - b.order);
   const pipelineKey = object.pipelineFieldKey;
   const valField = valueFieldKey
     ? object.fields.find((f) => f.key === valueFieldKey)
     : object.fields.find((f) => f.type === 'currency' && !f.hidden);
 
-  let prevCount = 0;
-  const steps: FunnelStep[] = stages.map((stage, idx) => {
+  const funnelStages = allStages.filter((s) => !s.isLost);
+  const lostIds = new Set(allStages.filter((s) => s.isLost).map((s) => s.id));
+  const wonIds = new Set(allStages.filter((s) => s.isWon).map((s) => s.id));
+  const knownIds = new Set(allStages.map((s) => s.id));
+
+  const lostCount = records.filter((r) => lostIds.has(String(r.data[pipelineKey] ?? ''))).length;
+  const wonCount = records.filter((r) => wonIds.has(String(r.data[pipelineKey] ?? ''))).length;
+  const unassignedCount = records.filter((r) => !knownIds.has(String(r.data[pipelineKey] ?? ''))).length;
+
+  // Snapshot counts & currency values for each non-lost funnel stage
+  const rawSteps = funnelStages.map((stage) => {
     const matched = records.filter((r) => String(r.data[pipelineKey] ?? '') === stage.id);
-    const count = matched.length;
     const value = valField
       ? matched.reduce((sum, r) => {
           const n = Number(r.data[valField.key]);
           return sum + (Number.isFinite(n) ? n : 0);
         }, 0)
       : 0;
+    return {
+      stage,
+      count: matched.length,
+      value: Math.round(value * 100) / 100,
+    };
+  });
 
+  // Cumulative counts from the end of the funnel backward
+  const reachedCounts: number[] = new Array(rawSteps.length).fill(0);
+  let running = 0;
+  for (let i = rawSteps.length - 1; i >= 0; i--) {
+    running += rawSteps[i].count;
+    reachedCounts[i] = running;
+  }
+
+  const steps: FunnelStep[] = rawSteps.map((raw, idx) => {
+    const reachedCount = reachedCounts[idx];
+    const prevReached = idx > 0 ? reachedCounts[idx - 1] : 0;
     const conversionFromPrev =
-      idx === 0 ? 100 : prevCount > 0 ? Math.round((count / prevCount) * 1000) / 10 : 0;
-    prevCount = count;
+      idx === 0
+        ? reachedCount > 0
+          ? 100
+          : 0
+        : prevReached > 0
+          ? Math.round((reachedCount / prevReached) * 1000) / 10
+          : 0;
 
     return {
-      stageId: stage.id,
-      label: stage.label,
-      color: stage.color,
-      count,
-      value: Math.round(value * 100) / 100,
+      stageId: raw.stage.id,
+      label: raw.stage.label,
+      color: raw.stage.color,
+      count: raw.count,
+      reachedCount,
+      value: raw.value,
       conversionFromPrev,
     };
   });
 
-  const wonIds = new Set(stages.filter((s) => s.isWon).map((s) => s.id));
-  const wonCount = records.filter((r) => wonIds.has(String(r.data[pipelineKey] ?? ''))).length;
+  const totalRecords = records.length;
   const overallWinRate =
-    records.length > 0 ? Math.round((wonCount / records.length) * 1000) / 10 : 0;
+    totalRecords > 0 ? Math.round((wonCount / totalRecords) * 1000) / 10 : 0;
 
-  return { steps, overallWinRate };
+  const chainedConversionRate =
+    steps.length > 0 && steps[0].reachedCount > 0
+      ? Math.round((steps[steps.length - 1].reachedCount / steps[0].reachedCount) * 1000) / 10
+      : 0;
+
+  return {
+    steps,
+    totalRecords,
+    wonCount,
+    lostCount,
+    unassignedCount,
+    overallWinRate,
+    chainedConversionRate,
+  };
 }
 
 /**
