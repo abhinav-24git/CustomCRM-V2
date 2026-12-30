@@ -6,20 +6,24 @@ import {
 } from '@/data/templates';
 import type {
   ActivityItem,
+  AutomationRule,
   CrmModuleId,
   CrmRecord,
   DependencyReport,
   IndustryType,
   ObjectDefinition,
   PipelineStage,
+  QuoteLineItem,
   SavedView,
   TaskItem,
+  TeamMember,
   TeamSize,
   UserSession,
   Workspace,
   WorkspaceBundle,
 } from '@/types/crm';
 import { generateId } from '@/lib/formatters';
+import { evaluateAutomations, summarizeQuoteLineItems } from '@/lib/automations';
 
 interface CrmState {
   initialized: boolean;
@@ -77,6 +81,13 @@ interface CrmState {
   exportConfigJson: () => Promise<string>;
   importConfigIntoCurrentWorkspace: (bundle: WorkspaceBundle) => Promise<void>;
   resetDemoData: () => Promise<void>;
+
+  // Phase 5A: Quotes, Automations & Team Members
+  updateQuoteLineItems: (recordId: string, lineItems: QuoteLineItem[]) => Promise<void>;
+  upsertAutomation: (rule: AutomationRule) => Promise<void>;
+  deleteAutomation: (ruleId: string) => Promise<void>;
+  upsertTeamMember: (member: TeamMember) => Promise<void>;
+  deleteTeamMember: (memberId: string) => Promise<void>;
 }
 
 export const useCrmStore = create<CrmState>((set, get) => ({
@@ -262,25 +273,77 @@ export const useCrmStore = create<CrmState>((set, get) => ({
   createRecord: async (objectId, data) => {
     const { activeBundle, session } = get();
     if (!activeBundle) return null;
+    const wsId = activeBundle.workspace.id;
     const now = new Date().toISOString();
     const record: CrmRecord = {
       id: generateId('rec'),
-      workspaceId: activeBundle.workspace.id,
+      workspaceId: wsId,
       objectId,
       data,
       assigneeId: session?.userId,
       createdAt: now,
       updatedAt: now,
     };
-    const created = await crmRepository.createRecord(activeBundle.workspace.id, record);
+    const created = await crmRepository.createRecord(wsId, record);
+
+    // Run Operational automations on record_created (non-recursive, deduplicated)
+    if (activeBundle.workspace.enabledModules.operational) {
+      const obj = activeBundle.objects.find((o) => o.id === objectId);
+      const res = evaluateAutomations({
+        eventType: 'record_created',
+        record: created,
+        object: obj,
+        rules: activeBundle.automations,
+        existingTasks: activeBundle.tasks,
+        workspaceId: wsId,
+        actorId: session?.userId,
+        automationDepth: 0,
+      });
+      for (const task of res.createdTasks) {
+        await crmRepository.upsertTask(wsId, task);
+      }
+      if (Object.keys(res.fieldPatches).length > 0) {
+        await crmRepository.updateRecord(wsId, created.id, {
+          data: { ...created.data, ...res.fieldPatches },
+        });
+      }
+    }
+
     await get().refreshActiveWorkspace();
     return created;
   },
 
   updateRecord: async (recordId, patch) => {
-    const { activeBundle } = get();
+    const { activeBundle, session } = get();
     if (!activeBundle) return;
-    await crmRepository.updateRecord(activeBundle.workspace.id, recordId, patch);
+    const wsId = activeBundle.workspace.id;
+    const previousRecord = activeBundle.records.find((r) => r.id === recordId);
+    const updated = await crmRepository.updateRecord(wsId, recordId, patch);
+
+    // Run Operational automations on stage_changed (non-recursive, deduplicated)
+    if (activeBundle.workspace.enabledModules.operational && previousRecord) {
+      const obj = activeBundle.objects.find((o) => o.id === updated.objectId);
+      const res = evaluateAutomations({
+        eventType: 'stage_changed',
+        record: updated,
+        previousRecord,
+        object: obj,
+        rules: activeBundle.automations,
+        existingTasks: activeBundle.tasks,
+        workspaceId: wsId,
+        actorId: session?.userId,
+        automationDepth: 0,
+      });
+      for (const task of res.createdTasks) {
+        await crmRepository.upsertTask(wsId, task);
+      }
+      if (Object.keys(res.fieldPatches).length > 0) {
+        await crmRepository.updateRecord(wsId, updated.id, {
+          data: { ...updated.data, ...res.fieldPatches },
+        });
+      }
+    }
+
     await get().refreshActiveWorkspace();
   },
 
@@ -556,6 +619,51 @@ export const useCrmStore = create<CrmState>((set, get) => ({
     const { cloneBundleIntoWorkspace } = await import('@/lib/customization');
     const scoped = cloneBundleIntoWorkspace(fresh, ws.id, ws.name);
     await crmRepository.saveWorkspaceBundle(scoped);
+    await get().refreshActiveWorkspace();
+  },
+
+  // --- Phase 5A: Quotes, Automations & Team Members ---
+  updateQuoteLineItems: async (recordId, lineItems) => {
+    const { activeBundle } = get();
+    if (!activeBundle) return;
+    const rec = activeBundle.records.find((r) => r.id === recordId);
+    if (!rec) return;
+    const { grandTotal } = summarizeQuoteLineItems(lineItems);
+    await crmRepository.updateRecord(activeBundle.workspace.id, recordId, {
+      lineItems,
+      data: {
+        ...rec.data,
+        total_amount: grandTotal,
+      },
+    });
+    await get().refreshActiveWorkspace();
+  },
+
+  upsertAutomation: async (rule) => {
+    const { activeBundle } = get();
+    if (!activeBundle) return;
+    await crmRepository.upsertAutomation(activeBundle.workspace.id, rule);
+    await get().refreshActiveWorkspace();
+  },
+
+  deleteAutomation: async (ruleId) => {
+    const { activeBundle } = get();
+    if (!activeBundle) return;
+    await crmRepository.deleteAutomation(activeBundle.workspace.id, ruleId);
+    await get().refreshActiveWorkspace();
+  },
+
+  upsertTeamMember: async (member) => {
+    const { activeBundle } = get();
+    if (!activeBundle) return;
+    await crmRepository.upsertTeamMember(activeBundle.workspace.id, member);
+    await get().refreshActiveWorkspace();
+  },
+
+  deleteTeamMember: async (memberId) => {
+    const { activeBundle } = get();
+    if (!activeBundle) return;
+    await crmRepository.deleteTeamMember(activeBundle.workspace.id, memberId);
     await get().refreshActiveWorkspace();
   },
 }));
