@@ -7,6 +7,7 @@ import type { SavedView, ViewType } from '@/types/crm';
 import { DynamicIcon } from '@/components/DynamicIcon';
 import { DynamicTableView } from '@/components/DynamicTableView';
 import { DynamicKanbanView } from '@/components/DynamicKanbanView';
+import { DynamicCalendarView } from '@/components/DynamicCalendarView';
 import { CreateRecordDialog } from '@/components/CreateRecordDialog';
 import { RecordDetailSheet } from '@/components/RecordDetailSheet';
 import { Badge } from '@/components/ui/badge';
@@ -31,6 +32,7 @@ export function ObjectWorkspacePage() {
     upsertView,
     deleteView,
     updateStages,
+    upsertTask,
   } = useCrmStore();
 
   const [createOpen, setCreateOpen] = useState(false);
@@ -234,6 +236,19 @@ export function ObjectWorkspacePage() {
               obj.pipelineFieldKey ? { [obj.pipelineFieldKey]: stageId } : {}
             );
             setCreateOpen(true);
+          }}
+        />
+      ) : viewMode === 'calendar' && hasDateField ? (
+        <DynamicCalendarView
+          object={obj}
+          records={objectRecords}
+          tasks={activeBundle.tasks}
+          onOpenRecord={(id) => setSelectedRecordId(id)}
+          onToggleTask={async (taskId) => {
+            const task = activeBundle.tasks.find((t) => t.id === taskId);
+            if (task) {
+              await upsertTask({ ...task, completed: !task.completed });
+            }
           }}
         />
       ) : (
