@@ -1,0 +1,78 @@
+import { useEffect } from 'react';
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { TooltipProvider } from '@/components/ui/tooltip';
+import { useCrmStore } from '@/store/useCrmStore';
+import { LoginPage } from '@/pages/LoginPage';
+import { OnboardingPage } from '@/pages/OnboardingPage';
+import { AppLayout } from '@/components/AppLayout';
+import { WorkspaceHomePage } from '@/pages/WorkspaceHomePage';
+import { ObjectLandingPage } from '@/pages/ObjectLandingPage';
+import { ModulesPage } from '@/pages/ModulesPage';
+
+function AppRoutes() {
+  const { initialized, session, activeBundle, init } = useCrmStore();
+
+  useEffect(() => {
+    void init();
+  }, [init]);
+
+  if (!initialized) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-background text-sm text-muted-foreground">
+        Loading workspace...
+      </div>
+    );
+  }
+
+  const rootRedirect = !session
+    ? '/login'
+    : activeBundle
+      ? '/app'
+      : '/onboarding';
+
+  return (
+    <Routes>
+      <Route
+        path="/login"
+        element={
+          session && activeBundle ? <Navigate to="/app" replace /> : <LoginPage />
+        }
+      />
+      <Route
+        path="/onboarding"
+        element={
+          !session ? <Navigate to="/login" replace /> : <OnboardingPage />
+        }
+      />
+      <Route
+        path="/app"
+        element={
+          !session ? (
+            <Navigate to="/login" replace />
+          ) : !activeBundle ? (
+            <Navigate to="/onboarding" replace />
+          ) : (
+            <AppLayout />
+          )
+        }
+      >
+        <Route index element={<WorkspaceHomePage />} />
+        <Route path="objects/:objectId" element={<ObjectLandingPage />} />
+        <Route path="modules" element={<ModulesPage />} />
+      </Route>
+      <Route path="*" element={<Navigate to={rootRedirect} replace />} />
+    </Routes>
+  );
+}
+
+export function App() {
+  return (
+    <TooltipProvider>
+      <BrowserRouter>
+        <AppRoutes />
+      </BrowserRouter>
+    </TooltipProvider>
+  );
+}
+
+export default App;
