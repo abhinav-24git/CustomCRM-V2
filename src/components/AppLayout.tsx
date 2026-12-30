@@ -1,7 +1,22 @@
 import { useEffect, useState } from 'react';
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import {
+  DndContext,
+  PointerSensor,
+  closestCenter,
+  useSensor,
+  useSensors,
+  type DragEndEvent,
+} from '@dnd-kit/core';
+import {
+  SortableContext,
+  useSortable,
+  verticalListSortingStrategy,
+} from '@dnd-kit/sortable';
+import { CSS } from '@dnd-kit/utilities';
+import {
   ChevronDown,
+  GripVertical,
   Home,
   LogOut,
   Moon,
@@ -9,10 +24,13 @@ import {
   PanelLeftOpen,
   Plus,
   Search,
+  Settings,
   SlidersHorizontal,
   Sun,
 } from 'lucide-react';
 import { useCrmStore } from '@/store/useCrmStore';
+import { reorderById } from '@/lib/customization';
+import type { ObjectDefinition } from '@/types/crm';
 import { DynamicIcon } from '@/components/DynamicIcon';
 import { CommandSearchModal } from '@/components/CommandSearchModal';
 import { Button } from '@/components/ui/button';
@@ -26,6 +44,52 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { Separator } from '@/components/ui/separator';
 
+function SortableNavObjectItem({
+  obj,
+  collapsed,
+}: {
+  obj: ObjectDefinition;
+  collapsed: boolean;
+}) {
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } =
+    useSortable({ id: obj.id });
+
+  const style = {
+    transform: CSS.Transform.toString(transform),
+    transition,
+    opacity: isDragging ? 0.5 : 1,
+  };
+
+  return (
+    <div ref={setNodeRef} style={style} className="group/nav flex items-center">
+      {!collapsed && (
+        <button
+          type="button"
+          {...attributes}
+          {...listeners}
+          className="opacity-0 group-hover/nav:opacity-100 p-0.5 text-muted-foreground/70 hover:text-foreground cursor-grab active:cursor-grabbing shrink-0 transition-opacity"
+          title="Drag to reorder"
+        >
+          <GripVertical className="h-3 w-3" />
+        </button>
+      )}
+      <NavLink
+        to={`/app/objects/${obj.id}`}
+        className={({ isActive }) =>
+          `flex-1 min-w-0 flex items-center gap-2.5 rounded-md px-2 py-1.5 text-sm transition-colors ${
+            isActive
+              ? 'bg-accent text-accent-foreground font-medium'
+              : 'text-muted-foreground hover:bg-accent/60 hover:text-foreground'
+          }`
+        }
+      >
+        <DynamicIcon name={obj.icon} className="h-4 w-4 shrink-0" />
+        {!collapsed && <span className="truncate">{obj.pluralName}</span>}
+      </NavLink>
+    </div>
+  );
+}
+
 export function AppLayout() {
   const navigate = useNavigate();
   const {
@@ -33,10 +97,12 @@ export function AppLayout() {
     workspaces,
     activeBundle,
     switchWorkspace,
+    reorderObjects,
     toggleThemeMode,
     logout,
   } = useCrmStore();
 
+  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }));
   const [collapsed, setCollapsed] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
 
@@ -153,22 +219,31 @@ export function AppLayout() {
             </div>
           )}
 
-          {visibleObjects.map((obj) => (
-            <NavLink
-              key={obj.id}
-              to={`/app/objects/${obj.id}`}
-              className={({ isActive }) =>
-                `flex items-center gap-2.5 rounded-md px-2 py-1.5 text-sm transition-colors ${
-                  isActive
-                    ? 'bg-accent text-accent-foreground font-medium'
-                    : 'text-muted-foreground hover:bg-accent/60 hover:text-foreground'
-                }`
-              }
+          <DndContext
+            sensors={sensors}
+            collisionDetection={closestCenter}
+            onDragEnd={(event: DragEndEvent) => {
+              if (!event.over || event.active.id === event.over.id) return;
+              const reordered = reorderById(
+                visibleObjects,
+                String(event.active.id),
+                String(event.over.id)
+              );
+              const hiddenIds = activeBundle.objects
+                .filter((o) => o.hidden)
+                .map((o) => o.id);
+              void reorderObjects([...reordered.map((o) => o.id), ...hiddenIds]);
+            }}
+          >
+            <SortableContext
+              items={visibleObjects.map((o) => o.id)}
+              strategy={verticalListSortingStrategy}
             >
-              <DynamicIcon name={obj.icon} className="h-4 w-4 shrink-0" />
-              {!collapsed && <span className="truncate">{obj.pluralName}</span>}
-            </NavLink>
-          ))}
+              {visibleObjects.map((obj) => (
+                <SortableNavObjectItem key={obj.id} obj={obj} collapsed={collapsed} />
+              ))}
+            </SortableContext>
+          </DndContext>
 
           <Separator className="my-2" />
 
@@ -184,6 +259,20 @@ export function AppLayout() {
           >
             <SlidersHorizontal className="h-4 w-4 shrink-0" />
             {!collapsed && <span>Modules</span>}
+          </NavLink>
+
+          <NavLink
+            to="/app/settings"
+            className={({ isActive }) =>
+              `flex items-center gap-2.5 rounded-md px-2 py-1.5 text-sm transition-colors ${
+                isActive
+                  ? 'bg-accent text-accent-foreground font-medium'
+                  : 'text-muted-foreground hover:bg-accent/60 hover:text-foreground'
+              }`
+            }
+          >
+            <Settings className="h-4 w-4 shrink-0" />
+            {!collapsed && <span>Customize</span>}
           </NavLink>
         </nav>
 

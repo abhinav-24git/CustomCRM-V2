@@ -8,6 +8,7 @@ import { AppLayout } from '@/components/AppLayout';
 import { WorkspaceHomePage } from '@/pages/WorkspaceHomePage';
 import { ObjectWorkspacePage } from '@/pages/ObjectWorkspacePage';
 import { ModulesPage } from '@/pages/ModulesPage';
+import { SettingsPage } from '@/pages/SettingsPage';
 
 function AppRoutes() {
   const { initialized, session, activeBundle, init } = useCrmStore();
@@ -59,6 +60,7 @@ function AppRoutes() {
         <Route index element={<WorkspaceHomePage />} />
         <Route path="objects/:objectId" element={<ObjectWorkspacePage />} />
         <Route path="modules" element={<ModulesPage />} />
+        <Route path="settings" element={<SettingsPage />} />
       </Route>
       <Route path="*" element={<Navigate to={rootRedirect} replace />} />
     </Routes>

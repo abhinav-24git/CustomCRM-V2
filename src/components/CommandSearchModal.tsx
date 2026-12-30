@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Home, Moon, SlidersHorizontal, Sun } from 'lucide-react';
+import { Home, Moon, Settings, SlidersHorizontal, Sun } from 'lucide-react';
 import { useCrmStore } from '@/store/useCrmStore';
 import { DynamicIcon } from '@/components/DynamicIcon';
 import {
@@ -76,6 +76,15 @@ export function CommandSearchModal({
           >
             <SlidersHorizontal className="mr-2 h-4 w-4" />
             <span>CRM Modules</span>
+          </CommandItem>
+          <CommandItem
+            onSelect={() => {
+              navigate('/app/settings');
+              onOpenChange(false);
+            }}
+          >
+            <Settings className="mr-2 h-4 w-4" />
+            <span>Customize Workspace</span>
           </CommandItem>
         </CommandGroup>
 
