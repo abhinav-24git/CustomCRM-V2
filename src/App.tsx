@@ -6,7 +6,7 @@ import { LoginPage } from '@/pages/LoginPage';
 import { OnboardingPage } from '@/pages/OnboardingPage';
 import { AppLayout } from '@/components/AppLayout';
 import { WorkspaceHomePage } from '@/pages/WorkspaceHomePage';
-import { ObjectLandingPage } from '@/pages/ObjectLandingPage';
+import { ObjectWorkspacePage } from '@/pages/ObjectWorkspacePage';
 import { ModulesPage } from '@/pages/ModulesPage';
 
 function AppRoutes() {
@@ -57,7 +57,7 @@ function AppRoutes() {
         }
       >
         <Route index element={<WorkspaceHomePage />} />
-        <Route path="objects/:objectId" element={<ObjectLandingPage />} />
+        <Route path="objects/:objectId" element={<ObjectWorkspacePage />} />
         <Route path="modules" element={<ModulesPage />} />
       </Route>
       <Route path="*" element={<Navigate to={rootRedirect} replace />} />

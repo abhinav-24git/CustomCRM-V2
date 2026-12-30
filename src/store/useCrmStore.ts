@@ -5,8 +5,13 @@ import {
   createTemplateWorkspaceBundle,
 } from '@/data/templates';
 import type {
+  ActivityItem,
   CrmModuleId,
+  CrmRecord,
   IndustryType,
+  PipelineStage,
+  SavedView,
+  TaskItem,
   TeamSize,
   UserSession,
   Workspace,
@@ -44,6 +49,18 @@ interface CrmState {
   toggleModule: (moduleId: CrmModuleId, enabled: boolean) => Promise<void>;
   toggleThemeMode: () => Promise<void>;
   logout: () => Promise<void>;
+
+  // Records, Views, Stages, Activities, Tasks, Lead Conversion
+  createRecord: (objectId: string, data: Record<string, unknown>) => Promise<CrmRecord | null>;
+  updateRecord: (recordId: string, patch: Partial<CrmRecord>) => Promise<void>;
+  deleteRecord: (recordId: string) => Promise<void>;
+  upsertView: (view: SavedView) => Promise<void>;
+  deleteView: (viewId: string) => Promise<void>;
+  updateStages: (objectId: string, stages: PipelineStage[]) => Promise<void>;
+  addActivity: (activity: Omit<ActivityItem, 'id' | 'workspaceId' | 'createdAt'>) => Promise<void>;
+  upsertTask: (task: TaskItem) => Promise<void>;
+  deleteTask: (taskId: string) => Promise<void>;
+  convertLead: (leadRecordId: string) => Promise<{ contactId: string; dealId?: string } | null>;
 }
 
 export const useCrmStore = create<CrmState>((set, get) => ({
@@ -224,5 +241,179 @@ export const useCrmStore = create<CrmState>((set, get) => ({
   logout: async () => {
     await crmRepository.saveSession(null);
     set({ session: null, activeBundle: null });
+  },
+
+  createRecord: async (objectId, data) => {
+    const { activeBundle, session } = get();
+    if (!activeBundle) return null;
+    const now = new Date().toISOString();
+    const record: CrmRecord = {
+      id: generateId('rec'),
+      workspaceId: activeBundle.workspace.id,
+      objectId,
+      data,
+      assigneeId: session?.userId,
+      createdAt: now,
+      updatedAt: now,
+    };
+    const created = await crmRepository.createRecord(activeBundle.workspace.id, record);
+    await get().refreshActiveWorkspace();
+    return created;
+  },
+
+  updateRecord: async (recordId, patch) => {
+    const { activeBundle } = get();
+    if (!activeBundle) return;
+    await crmRepository.updateRecord(activeBundle.workspace.id, recordId, patch);
+    await get().refreshActiveWorkspace();
+  },
+
+  deleteRecord: async (recordId) => {
+    const { activeBundle } = get();
+    if (!activeBundle) return;
+    await crmRepository.deleteRecord(activeBundle.workspace.id, recordId);
+    await get().refreshActiveWorkspace();
+  },
+
+  upsertView: async (view) => {
+    const { activeBundle } = get();
+    if (!activeBundle) return;
+    const wsId = activeBundle.workspace.id;
+    // If marking as default, unset other default views for the same object
+    if (view.isDefault) {
+      for (const existing of activeBundle.views) {
+        if (existing.objectId === view.objectId && existing.id !== view.id && existing.isDefault) {
+          await crmRepository.upsertView(wsId, { ...existing, isDefault: false });
+        }
+      }
+    }
+    await crmRepository.upsertView(wsId, view);
+    await get().refreshActiveWorkspace();
+  },
+
+  deleteView: async (viewId) => {
+    const { activeBundle } = get();
+    if (!activeBundle) return;
+    await crmRepository.deleteView(activeBundle.workspace.id, viewId);
+    await get().refreshActiveWorkspace();
+  },
+
+  updateStages: async (objectId, stages) => {
+    const { activeBundle } = get();
+    if (!activeBundle) return;
+    await crmRepository.updateStages(activeBundle.workspace.id, objectId, stages);
+    await get().refreshActiveWorkspace();
+  },
+
+  addActivity: async (activity) => {
+    const { activeBundle } = get();
+    if (!activeBundle) return;
+    await crmRepository.addActivity(activeBundle.workspace.id, {
+      ...activity,
+      id: generateId('act'),
+      workspaceId: activeBundle.workspace.id,
+      createdAt: new Date().toISOString(),
+    });
+    await get().refreshActiveWorkspace();
+  },
+
+  upsertTask: async (task) => {
+    const { activeBundle } = get();
+    if (!activeBundle) return;
+    await crmRepository.upsertTask(activeBundle.workspace.id, task);
+    await get().refreshActiveWorkspace();
+  },
+
+  deleteTask: async (taskId) => {
+    const { activeBundle } = get();
+    if (!activeBundle) return;
+    await crmRepository.deleteTask(activeBundle.workspace.id, taskId);
+    await get().refreshActiveWorkspace();
+  },
+
+  convertLead: async (leadRecordId) => {
+    const { activeBundle, session } = get();
+    if (!activeBundle) return null;
+    const cfg = activeBundle.leadConversionConfig;
+    if (!cfg) return null;
+
+    const lead = activeBundle.records.find((r) => r.id === leadRecordId);
+    if (!lead || lead.objectId !== cfg.sourceObjectId) return null;
+
+    const wsId = activeBundle.workspace.id;
+    const now = new Date().toISOString();
+
+    // 1. Build Contact record from configurable field mappings
+    const contactData: Record<string, unknown> = {};
+    for (const m of cfg.contactFieldMappings) {
+      if (lead.data[m.sourceFieldKey] !== undefined) {
+        contactData[m.targetFieldKey] = lead.data[m.sourceFieldKey];
+      }
+    }
+    const contactId = generateId('rec');
+    await crmRepository.createRecord(wsId, {
+      id: contactId,
+      workspaceId: wsId,
+      objectId: cfg.targetContactObjectId,
+      data: contactData,
+      assigneeId: lead.assigneeId ?? session?.userId,
+      createdAt: now,
+      updatedAt: now,
+    });
+
+    // 2. Optionally build Deal record from configurable field mappings
+    let dealId: string | undefined;
+    if (cfg.targetDealObjectId) {
+      const dealObj = activeBundle.objects.find((o) => o.id === cfg.targetDealObjectId);
+      const dealData: Record<string, unknown> = {};
+      for (const m of cfg.dealFieldMappings) {
+        if (lead.data[m.sourceFieldKey] !== undefined) {
+          dealData[m.targetFieldKey] = lead.data[m.sourceFieldKey];
+        }
+      }
+      // Link contact if deal object has a relation field pointing to targetContactObjectId
+      const contactRelField = dealObj?.fields.find(
+        (f) => f.type === 'relation' && f.relationObjectId === cfg.targetContactObjectId
+      );
+      if (contactRelField) {
+        dealData[contactRelField.key] = contactId;
+      }
+      if (dealObj?.pipelineFieldKey && dealObj.stages?.length) {
+        dealData[dealObj.pipelineFieldKey] = dealObj.stages[0].id;
+      }
+      dealId = generateId('rec');
+      await crmRepository.createRecord(wsId, {
+        id: dealId,
+        workspaceId: wsId,
+        objectId: cfg.targetDealObjectId,
+        data: dealData,
+        assigneeId: lead.assigneeId ?? session?.userId,
+        createdAt: now,
+        updatedAt: now,
+      });
+    }
+
+    // 3. Mark lead as converted if configured
+    if (cfg.statusFieldKey && cfg.convertedStatusValue) {
+      await crmRepository.updateRecord(wsId, lead.id, {
+        data: { ...lead.data, [cfg.statusFieldKey]: cfg.convertedStatusValue },
+      });
+    }
+
+    // 4. Log system activity on new contact
+    await crmRepository.addActivity(wsId, {
+      id: generateId('act'),
+      workspaceId: wsId,
+      recordId: contactId,
+      objectId: cfg.targetContactObjectId,
+      type: 'system',
+      title: 'Converted from lead',
+      body: dealId ? 'Created contact and linked deal.' : 'Created contact from lead.',
+      createdBy: session?.userId ?? 'system',
+      createdAt: now,
+    });
+
+    await get().refreshActiveWorkspace();
+    return { contactId, dealId };
   },
 }));
