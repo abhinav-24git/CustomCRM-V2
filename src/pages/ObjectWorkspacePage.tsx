@@ -6,6 +6,7 @@ import { generateId } from '@/lib/formatters';
 import type { SavedView, ViewType } from '@/types/crm';
 import { DynamicIcon } from '@/components/DynamicIcon';
 import { DynamicTableView } from '@/components/DynamicTableView';
+import { DynamicKanbanView } from '@/components/DynamicKanbanView';
 import { CreateRecordDialog } from '@/components/CreateRecordDialog';
 import { RecordDetailSheet } from '@/components/RecordDetailSheet';
 import { Badge } from '@/components/ui/badge';
@@ -29,9 +30,11 @@ export function ObjectWorkspacePage() {
     deleteRecord,
     upsertView,
     deleteView,
+    updateStages,
   } = useCrmStore();
 
   const [createOpen, setCreateOpen] = useState(false);
+  const [createDefaults, setCreateDefaults] = useState<Record<string, unknown>>({});
   const [saveViewOpen, setSaveViewOpen] = useState(false);
   const [newViewName, setNewViewName] = useState('');
   const [selectedRecordId, setSelectedRecordId] = useState<string | null>(null);
@@ -214,30 +217,59 @@ export function ObjectWorkspacePage() {
       </div>
 
       {/* Main View Content */}
-      <DynamicTableView
-        key={`${obj.id}_${activeView?.id ?? 'default'}`}
-        object={obj}
-        records={objectRecords}
-        allRecords={activeBundle.records}
-        activeView={activeView}
-        onOpenRecord={(id) => setSelectedRecordId(id)}
-        onOpenCreate={() => setCreateOpen(true)}
-        onUpdateRecord={updateRecord}
-        onDeleteRecord={deleteRecord}
-        onImportRows={async (rows) => {
-          for (const row of rows) {
-            await createRecord(obj.id, row);
-          }
-        }}
-        onSaveView={handleSaveViewPatch}
-      />
+      {viewMode === 'kanban' && obj.hasPipeline ? (
+        <DynamicKanbanView
+          object={obj}
+          records={objectRecords}
+          allRecords={activeBundle.records}
+          onOpenRecord={(id) => setSelectedRecordId(id)}
+          onMoveRecord={async (recordId, nextData) => {
+            await updateRecord(recordId, { data: nextData });
+          }}
+          onReorderStages={async (stages) => {
+            await updateStages(obj.id, stages);
+          }}
+          onAddInStage={(stageId) => {
+            setCreateDefaults(
+              obj.pipelineFieldKey ? { [obj.pipelineFieldKey]: stageId } : {}
+            );
+            setCreateOpen(true);
+          }}
+        />
+      ) : (
+        <DynamicTableView
+          key={`${obj.id}_${activeView?.id ?? 'default'}`}
+          object={obj}
+          records={objectRecords}
+          allRecords={activeBundle.records}
+          activeView={activeView}
+          onOpenRecord={(id) => setSelectedRecordId(id)}
+          onOpenCreate={() => {
+            setCreateDefaults({});
+            setCreateOpen(true);
+          }}
+          onUpdateRecord={updateRecord}
+          onDeleteRecord={deleteRecord}
+          onImportRows={async (rows) => {
+            for (const row of rows) {
+              await createRecord(obj.id, row);
+            }
+          }}
+          onSaveView={handleSaveViewPatch}
+        />
+      )}
 
       {/* Create Record Dialog */}
       <CreateRecordDialog
+        key={JSON.stringify(createDefaults)}
         open={createOpen}
-        onOpenChange={setCreateOpen}
+        onOpenChange={(o) => {
+          setCreateOpen(o);
+          if (!o) setCreateDefaults({});
+        }}
         object={obj}
         allRecords={activeBundle.records}
+        defaultValues={createDefaults}
         onCreate={async (data) => {
           await createRecord(obj.id, data);
         }}
